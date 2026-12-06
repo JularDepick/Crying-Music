@@ -133,8 +133,9 @@ Item {
         themeId: "",
         coverCacheTtlDays: 0,
         lyricsEnhanced: true,
-        /* 过渡动画开关: 默认关闭, 关闭时界面切换不加过渡 */
+        /* 过渡动画与 GPU 硬件加速: 两个开关默认关闭, 关闭时行为与没有这两项时一致 */
         motionEnabled: false,
+        gpuAcceleration: false,
         lyricsFontSize: 0,
         lyricsTextColor: "",
         lyricsAnchorRatio: 0,
@@ -746,8 +747,9 @@ Item {
                        "themeId":(typeof us.themeId==="string"? us.themeId:""),
                        "coverCacheTtlDays":(typeof us.coverCacheTtlDays==="number"? us.coverCacheTtlDays:0),
                        "lyricsEnhanced":(us.lyricsEnhanced!==false),
-                       /* 过渡动画: 只有明确写成 true 才算打开 */
+                       /* 过渡动画与 GPU 硬件加速: 只有明确写成 true 才算打开 */
                        "motionEnabled":(us.motionEnabled===true),
+                       "gpuAcceleration":(us.gpuAcceleration===true),
                        "lyricsFontSize":(typeof us.lyricsFontSize==="number"? us.lyricsFontSize:0),
                        /* 歌词当前行颜色: 空串表示跟随主题 */
                        "lyricsTextColor":(typeof us.lyricsTextColor==="string"? us.lyricsTextColor:""),
@@ -1442,6 +1444,7 @@ Item {
                  "coverCacheTtlDays":(typeof uiState.coverCacheTtlDays!=="number"? 0:uiState.coverCacheTtlDays),
                  "lyricsEnhanced":(uiState.lyricsEnhanced!==false),
                  "motionEnabled":(uiState.motionEnabled===true),
+                 "gpuAcceleration":(uiState.gpuAcceleration===true),
                  "lyricsFontSize":(typeof uiState.lyricsFontSize!=="number"? 0:uiState.lyricsFontSize),
                  "lyricsTextColor":(typeof uiState.lyricsTextColor!=="string"? "":uiState.lyricsTextColor),
                  "lyricsAnchorRatio":(typeof uiState.lyricsAnchorRatio!=="number"? 0:uiState.lyricsAnchorRatio),
@@ -1582,6 +1585,17 @@ Item {
     function setMotionEnabled(on) {
         Assist.dlog("落盘","写入过渡动画开关: ",(on===true));
         uiState=_uiStateWith({"motionEnabled":(on===true)});
+        return saveUIState();
+    }
+    /* GPU 硬件加速开关: 默认关闭, 关闭时渲染设置与没有这项功能时完全一致 */
+    function gpuAcceleration() {
+        return (uiState.gpuAcceleration===true);
+    }
+    /* 写入 GPU 硬件加速开关: 只改这一项, 其余界面状态保持不变;
+     * 本项在窗口创建时生效, 运行期切换需要重启后才按新值渲染 */
+    function setGpuAcceleration(on) {
+        Assist.dlog("落盘","写入 GPU 硬件加速开关: ",(on===true));
+        uiState=_uiStateWith({"gpuAcceleration":(on===true)});
         return saveUIState();
     }
     /* 歌词页字号: 未设置或越界时取设计常量里的默认值 */

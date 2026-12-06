@@ -2097,6 +2097,19 @@ ApplicationWindow {
         mainArea_LocalPage.refresh();
         mainArea_HomePage.refresh();
         Assist.dlog("播放","恢复上次的播放状态: ",player.restoreFromState());
+        /* GPU 硬件加速: 开关打开时只在窗口显示前指定渲染设备, 优先独显;
+         * 设备不支持或没有独显时用完成提示浮层给一句面向产品用户的提示, 不暴露实现细节 */
+        if(GlobalFileStorage.gpuAcceleration()===true) {
+            var accel=AppGpuHelper.requestHardwareAcceleration(window,true);
+            Assist.dlog("图形","硬件加速: 请求结果 ",accel,
+                       ", 后端 ",AppGpuHelper.rendererBackend(),
+                       ", 适配器 ",AppGpuHelper.adapterNames().join(" / "));
+            if(accel!==true) {
+                loadingTip.showTip(AppGpuHelper.hardwareAccelerationSupported()===true
+                                   ? "未检测到独立显卡, 已改用默认渲染方式"
+                                   : "当前设备暂不支持硬件加速, 已改用兼容渲染方式");
+            }
+        }
         window.visible=true;
         Assist.dlog("界面","窗口已显示");
     }

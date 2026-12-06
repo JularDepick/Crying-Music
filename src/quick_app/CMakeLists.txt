@@ -92,6 +92,11 @@ target_link_libraries(CryingMusic
             TagLib::TagLib z
 )
 
+# DXGI: 枚举图形适配器(CreateDXGIFactory1), 由系统自带的 dxgi.dll 提供
+if(WIN32)
+    target_link_libraries(CryingMusic PRIVATE dxgi)
+endif()
+
 # 静态链接 MinGW 运行时
 if(MINGW)
     target_link_options(CryingMusic PRIVATE -static-libgcc -static-libstdc++)

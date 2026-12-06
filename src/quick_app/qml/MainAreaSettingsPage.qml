@@ -568,6 +568,21 @@ MainAreaFatherPage {
                     Assist.dlog("界面","过渡动画: ",on);
                 }
             }
+            /* GPU 硬件加速: 重启后生效, 按项目口径不另加说明与即时提示 */
+            Text {
+                color: Define.textColor;
+                text: "GPU 硬件加速";
+                font.pixelSize: 15;
+                font.weight: 400;
+            }
+            CustomSwitch {
+                id: gpuSwitch;
+                checked: GlobalFileStorage.gpuAcceleration();
+                onToggled: (on)=> {
+                    GlobalFileStorage.setGpuAcceleration(on);
+                    Assist.dlog("界面","GPU 硬件加速: ",on,", 重启后生效");
+                }
+            }
         }
         /* 歌词与缓存 */
         Column {
