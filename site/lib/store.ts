@@ -1,0 +1,1106 @@
+/* 应用状态枢纽: 页面路由, 界面偏好, 在线曲库列表, 播放队列与播放状态, 加载进度;
+ * 组件只读状态并调用动作, 跨模块数据经这里中转 */
+
+import { design } from "./design";
+import { presetById, defaultThemeId, themeVars } from "./theme";
+import { searchItems } from "./search";
+import { online, isOnlineKey, singersText } from "./online";
+import { readJson, writeJson, STORAGE_KEYS } from "./storage";
+import { initAudio, loadAudio, playAudio, pauseAudio, stopAudio, seekAudio, setAudioVolume, audioPositionMs, audioHasSource } from "./audio";
+import type {
+  Entry,
+  LoadingState,
+  OnlineRow,
+  PageId,
+  PlayMode,
+  RouteId,
+  SortKey,
+  UiState
+} from "./types";
+
+export type SettingsTab = "lyrics" | "keys" | "about";
+
+export interface SortState {
+  key: SortKey;
+  asc: boolean;
+  step: number;
+}
+
+export interface AppState {
+  ui: UiState;
+  liked: string[];
+  recent: string[];
+  queue: Entry[];
+  currentKey: string;
+  playMode: PlayMode;
+  positionMs: number;
+  durationMs: number;
+  volume: number;
+  lastVolume: number;
+  playing: boolean;
+  page: PageId;
+  history: PageId[];
+  future: PageId[];
+  result: { keyword: string; list: Entry[]; origin: PageId } | null;
+  /* 搜索结果回跳的定位请求: 由来源页的列表消费后清空 */
+  locate: { listId: string; key: string } | null;
+  selected: Record<string, string>;
+  checked: string[];
+  batch: Record<string, boolean>;
+  sort: Record<string, SortState>;
+  loading: LoadingState;
+  toast: { text: string; id: number } | null;
+  homeSort: number;
+  settingsTab: SettingsTab;
+  onlineRev: number;
+}
+
+const ROUTE_KEYS: RouteId[] = ["home", "likedlist", "recentlist", "settings", "theme"];
+
+function defaultUi(): UiState {
+  return {
+    sidebarSpread: true,
+    page: "home",
+    themeId: defaultThemeId,
+    lyricsEnhanced: true,
+    lyricsFont: "",
+    lyricsFontSize: design.lyricsFontSizeDefault,
+    lyricsColor: "",
+    lyricsAnchor: 1 / 3,
+    shortcuts: { ...design.shortcutKeys }
+  };
+}
+
+export function defaultState(): AppState {
+  return {
+    ui: defaultUi(),
+    liked: [],
+    recent: [],
+    queue: [],
+    currentKey: "",
+    playMode: 1,
+    positionMs: 0,
+    durationMs: 0,
+    volume: 100,
+    lastVolume: 100,
+    playing: false,
+    page: "home",
+    history: [],
+    future: [],
+    result: null,
+    locate: null,
+    selected: {},
+    checked: [],
+    batch: {},
+    sort: {},
+    loading: { using: false, value: 0, tip: "", owner: "" },
+    toast: null,
+    homeSort: 1,
+    settingsTab: "lyrics",
+    onlineRev: 0
+  };
+}
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+function normalizeEntry(raw: unknown): Entry | null {
+  if (raw === null || typeof raw !== "object") {
+    return null;
+  }
+  const one = raw as Record<string, unknown>;
+  if (typeof one.key !== "string" || one.key === "" || !isOnlineKey(one.key)) {
+    return null;
+  }
+  return {
+    key: one.key,
+    songname: String(one.songname ?? ""),
+    singer: String(one.singer ?? ""),
+    online: true,
+    onlineId: String(one.onlineId ?? one.key),
+    coverName: String(one.coverName ?? ""),
+    lyricsName: String(one.lyricsName ?? ""),
+    duration: Number(one.duration) || 0,
+    liked: false,
+    checked: false
+  };
+}
+
+function shuffle<T>(list: T[]): T[] {
+  const res = list.slice();
+  for (let i = res.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [res[i], res[j]] = [res[j], res[i]];
+  }
+  return res;
+}
+
+export class AppStore {
+  state: AppState;
+  private listeners = new Set<() => void>();
+  private saveTimer: number | null = null;
+  private mediaReady = false;
+  private candidates: string[] = [];
+  private candidateIndex = 0;
+  private restoring = false;
+  private loadingTimer: number | null = null;
+  private toastTimer: number | null = null;
+  private catalogTimer: number | null = null;
+
+  constructor() {
+    this.state = defaultState();
+    if (typeof window !== "undefined") {
+      this.hydrate();
+    }
+  }
+
+  subscribe = (fn: () => void): (() => void) => {
+    this.listeners.add(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
+  };
+
+  getSnapshot = (): AppState => this.state;
+
+  private patch(part: Partial<AppState>): void {
+    this.state = { ...this.state, ...part };
+    this.emit();
+  }
+
+  private emit(): void {
+    for (const fn of this.listeners) {
+      fn();
+    }
+  }
+
+  private bumpOnline(): void {
+    this.patch({ onlineRev: this.state.onlineRev + 1 });
+  }
+
+  private hydrate(): void {
+    const savedUi = readJson<Partial<UiState>>(STORAGE_KEYS.ui, {});
+    const ui: UiState = { ...defaultUi(), ...savedUi };
+    if (presetById(ui.themeId) === null) {
+      ui.themeId = defaultThemeId;
+    }
+    if (!ROUTE_KEYS.includes(ui.page)) {
+      ui.page = "home";
+    }
+    ui.lyricsFontSize = clamp(Math.round(ui.lyricsFontSize), design.lyricsFontSizeMin, design.lyricsFontSizeMax);
+    ui.lyricsAnchor = ui.lyricsAnchor > 0 && ui.lyricsAnchor < 1 ? ui.lyricsAnchor : 1 / 3;
+    ui.shortcuts = { ...design.shortcutKeys, ...ui.shortcuts };
+
+    const liked = readJson<string[]>(STORAGE_KEYS.liked, []).filter((one) => typeof one === "string" && isOnlineKey(one));
+    const recent = readJson<string[]>(STORAGE_KEYS.recent, []).filter((one) => typeof one === "string" && isOnlineKey(one));
+    const savedPlay = readJson<Record<string, unknown>>(STORAGE_KEYS.play, {});
+    const queue = Array.isArray(savedPlay.queue)
+      ? (savedPlay.queue as unknown[]).map(normalizeEntry).filter((one): one is Entry => one !== null)
+      : [];
+    const mode = Number(savedPlay.playMode);
+    const playMode: PlayMode = mode === 0 || mode === 2 || mode === 3 ? mode : 1;
+    const currentKey = typeof savedPlay.currentKey === "string" ? savedPlay.currentKey : "";
+
+    this.state = {
+      ...this.state,
+      ui,
+      liked,
+      recent,
+      queue,
+      currentKey: queue.some((one) => one.key === currentKey) ? currentKey : "",
+      playMode,
+      positionMs: Number(savedPlay.positionMs) || 0,
+      volume: clamp(Math.round(Number(savedPlay.volume ?? 100)) || 0, 0, 100),
+      lastVolume: clamp(Math.round(Number(savedPlay.lastVolume ?? 100)) || 100, 1, 100),
+      page: ui.page,
+      durationMs: (queue.find((one) => one.key === currentKey)?.duration ?? 0) * 1000
+    };
+
+    /* 先接上音频内核, 再按曲库就绪状态补取源, 避免恢复成功但播放器尚未创建 */
+    this.initMedia();
+    online.subscribe(() => {
+      this.bumpOnline();
+      if (online.loadState === 2 && this.state.currentKey !== "" && this.candidates.length === 0 && !this.restoring) {
+        void this.restorePlayback();
+      }
+    });
+    online.bootstrap();
+    this.applyThemeToDocument();
+    if (online.loadState !== 2) {
+      this.watchCatalog("在线曲库已就绪");
+    }
+    this.emit();
+  }
+
+  /* 主题变量同时挂到根元素, 页面外的滚动区域也跟随主题底色 */
+  private applyThemeToDocument(): void {
+    if (typeof document === "undefined") {
+      return;
+    }
+    document.documentElement.dataset.theme = this.state.ui.themeId;
+    const vars = themeVars(this.state.ui.themeId);
+    for (const [key, value] of Object.entries(vars)) {
+      document.documentElement.style.setProperty(key, value);
+    }
+  }
+
+  private initMedia(): void {
+    if (this.mediaReady) {
+      return;
+    }
+    this.mediaReady = true;
+    initAudio({
+      onTime: (positionMs, durationMs) => {
+        if (this.restoring) {
+          this.state.positionMs = positionMs;
+          return;
+        }
+        /* 位置按一秒左右的粒度入状态, 界面平滑由播放栏与歌词页自行读音频位置 */
+        const durationChanged = durationMs > 0 && Math.abs(durationMs - this.state.durationMs) > 500;
+        if (!durationChanged && Math.abs(positionMs - this.state.positionMs) < 900) {
+          return;
+        }
+        this.state = {
+          ...this.state,
+          positionMs,
+          durationMs: durationMs > 0 ? durationMs : this.state.durationMs
+        };
+        this.emit();
+      },
+      onPlaying: (playing) => this.patch({ playing }),
+      onEnded: () => this.handleEnded(),
+      onError: () => this.handlePlayError()
+    });
+    setAudioVolume(this.state.volume);
+    if (this.state.currentKey !== "") {
+      void this.restorePlayback();
+    }
+  }
+
+  private persistSoon(): void {
+    if (typeof window === "undefined") {
+      return;
+    }
+    if (this.saveTimer !== null) {
+      window.clearTimeout(this.saveTimer);
+    }
+    this.saveTimer = window.setTimeout(() => {
+      this.saveTimer = null;
+      this.persistNow();
+    }, 250);
+  }
+
+  persistNow(): void {
+    writeJson(STORAGE_KEYS.ui, this.state.ui);
+    writeJson(STORAGE_KEYS.liked, this.state.liked);
+    writeJson(STORAGE_KEYS.recent, this.state.recent);
+    writeJson(STORAGE_KEYS.play, {
+      queue: this.state.queue,
+      currentKey: this.state.currentKey,
+      playMode: this.state.playMode,
+      positionMs: Math.round(this.state.positionMs),
+      volume: this.state.volume,
+      lastVolume: this.state.lastVolume
+    });
+  }
+
+  /* 条目: 在线条目按清单构造, 曲名与歌手只取清单值 */
+  onlineEntryOfRow(row: OnlineRow): Entry | null {
+    const id = online.onlineIdOfRow(row);
+    if (id === "") {
+      return null;
+    }
+    return {
+      key: id,
+      songname: typeof row.sn === "string" && row.sn !== "" ? row.sn : online.rowFileName(row),
+      singer: singersText(row.sgr),
+      online: true,
+      onlineId: id,
+      coverName: online.coverNameOfRow(row),
+      lyricsName: online.lyricsNameOfRow(row),
+      duration: typeof row.dur === "number" && row.dur > 0 ? Math.floor(row.dur) : 0,
+      liked: this.state.liked.includes(id),
+      checked: this.state.checked.includes(id)
+    };
+  }
+
+  onlineEntryOfKey(key: string): Entry | null {
+    const row = online.rowOfId(key);
+    if (row !== null) {
+      return this.onlineEntryOfRow(row);
+    }
+    if (!isOnlineKey(key)) {
+      return null;
+    }
+    const name = key.slice(design.onlineKeyTag.length);
+    const dot = name.lastIndexOf(".");
+    return {
+      key,
+      songname: dot > 0 ? name.substring(0, dot) : name,
+      singer: "未知歌手",
+      online: true,
+      onlineId: key,
+      coverName: online.coverNameOfOnlineKey(key),
+      lyricsName: online.lyricsNameOfOnlineKey(key),
+      duration: 0,
+      liked: this.state.liked.includes(key),
+      checked: this.state.checked.includes(key)
+    };
+  }
+
+  homeEntries(): Entry[] {
+    const list: Entry[] = [];
+    for (const row of online.rows) {
+      const one = this.onlineEntryOfRow(row);
+      if (one !== null) {
+        list.push(one);
+      }
+    }
+    const step = this.state.homeSort;
+    const key: "songname" | "singer" = step === 1 || step === 2 ? "songname" : "singer";
+    const asc = step === 1 || step === 3;
+    return list.slice().sort((a, b) => {
+      const av = a[key];
+      const bv = b[key];
+      if (av === bv) {
+        return 0;
+      }
+      return av > bv ? (asc ? 1 : -1) : asc ? -1 : 1;
+    });
+  }
+
+  likedEntries(): Entry[] {
+    return this.state.liked
+      .map((key) => this.onlineEntryOfKey(key))
+      .filter((one): one is Entry => one !== null);
+  }
+
+  recentEntries(): Entry[] {
+    return this.state.recent
+      .map((key) => this.onlineEntryOfKey(key))
+      .filter((one): one is Entry => one !== null);
+  }
+
+  entriesFor(page: PageId): Entry[] {
+    if (page === "home") {
+      return this.sorted("home", this.homeEntries());
+    }
+    if (page === "likedlist") {
+      return this.sorted("likedlist", this.likedEntries());
+    }
+    if (page === "recentlist") {
+      return this.sorted("recentlist", this.recentEntries());
+    }
+    if (page === "result") {
+      return this.state.result?.list ?? [];
+    }
+    return [];
+  }
+
+  sortOf(id: string): SortState {
+    return this.state.sort[id] ?? { key: "", asc: true, step: -1 };
+  }
+
+  sorted(id: string, list: Entry[]): Entry[] {
+    const s = this.sortOf(id);
+    if (s.key === "") {
+      return list;
+    }
+    const key = s.key;
+    const asc = s.asc;
+    return list.slice().sort((a, b) => {
+      const av = key === "songname" ? a.songname : key === "singer" ? a.singer : a.duration;
+      const bv = key === "songname" ? b.songname : key === "singer" ? b.singer : b.duration;
+      if (av === bv) {
+        return 0;
+      }
+      const cmp = av > bv ? 1 : -1;
+      return asc ? cmp : -cmp;
+    });
+  }
+
+  setSort(id: string, key: SortKey): void {
+    const cur = this.sortOf(id);
+    const next: SortState = cur.key === key ? { ...cur, asc: !cur.asc } : { key, asc: true, step: cur.step };
+    this.patch({ sort: { ...this.state.sort, [id]: next } });
+  }
+
+  cycleNameSort(id: string): void {
+    const cur = this.sortOf(id);
+    const step = (cur.step + 1) % 4;
+    const key: SortKey = step < 2 ? "songname" : "singer";
+    const next: SortState = { key, asc: step === 0 || step === 2, step };
+    this.patch({ sort: { ...this.state.sort, [id]: next } });
+  }
+
+  /* 界面偏好 */
+  setSidebar(spread: boolean): void {
+    this.patch({ ui: { ...this.state.ui, sidebarSpread: spread } });
+    this.persistSoon();
+  }
+
+  setTheme(id: string): void {
+    if (presetById(id) === null) {
+      return;
+    }
+    this.patch({ ui: { ...this.state.ui, themeId: id } });
+    this.applyThemeToDocument();
+    this.persistSoon();
+  }
+
+  setUi(part: Partial<UiState>): void {
+    this.patch({ ui: { ...this.state.ui, ...part } });
+    this.persistSoon();
+  }
+
+  setLyricsEnhanced(on: boolean): void {
+    this.setUi({ lyricsEnhanced: on });
+  }
+
+  setLyricsFontSize(size: number): void {
+    this.setUi({ lyricsFontSize: clamp(Math.round(size), design.lyricsFontSizeMin, design.lyricsFontSizeMax) });
+  }
+
+  setLyricsColor(color: string): void {
+    this.setUi({ lyricsColor: color });
+  }
+
+  setLyricsAnchor(ratio: number): void {
+    if (ratio <= 0 || ratio >= 1) {
+      return;
+    }
+    this.setUi({ lyricsAnchor: ratio });
+  }
+
+  shortcutKeyOf(action: string): string {
+    return this.state.ui.shortcuts[action] ?? design.shortcutKeys[action] ?? "";
+  }
+
+  shortcutIsCustom(action: string): boolean {
+    return this.shortcutKeyOf(action) !== (design.shortcutKeys[action] ?? "");
+  }
+
+  setShortcutKey(action: string, sequence: string): boolean {
+    for (const [id, seq] of Object.entries(this.state.ui.shortcuts)) {
+      if (id !== action && seq === sequence) {
+        return false;
+      }
+    }
+    this.setUi({ shortcuts: { ...this.state.ui.shortcuts, [action]: sequence } });
+    return true;
+  }
+
+  resetShortcutKey(action: string): void {
+    const shortcuts = { ...this.state.ui.shortcuts };
+    if (design.shortcutKeys[action]) {
+      shortcuts[action] = design.shortcutKeys[action];
+    }
+    this.setUi({ shortcuts });
+  }
+
+  setSettingsTab(tab: SettingsTab): void {
+    this.patch({ settingsTab: tab });
+  }
+
+  setHomeSort(step: number): void {
+    this.patch({ homeSort: step });
+  }
+
+  cycleHomeSort(): void {
+    this.patch({ homeSort: (this.state.homeSort % 4) + 1 });
+  }
+
+  /* 路由 */
+  jump(page: PageId): void {
+    if (this.state.page === page) {
+      return;
+    }
+    this.patch({
+      history: [...this.state.history, this.state.page],
+      future: [],
+      page,
+      locate: null,
+      selected: {},
+      batch: {},
+      checked: []
+    });
+    if (ROUTE_KEYS.includes(page as RouteId)) {
+      this.setUi({ page: page as RouteId });
+    }
+  }
+
+  back(): void {
+    const history = this.state.history;
+    if (history.length === 0) {
+      return;
+    }
+    const target = history[history.length - 1];
+    this.patch({
+      history: history.slice(0, -1),
+      future: [this.state.page, ...this.state.future],
+      page: target,
+      locate: null,
+      selected: {},
+      batch: {},
+      checked: []
+    });
+    if (ROUTE_KEYS.includes(target as RouteId)) {
+      this.setUi({ page: target as RouteId });
+    }
+  }
+
+  forward(): void {
+    const future = this.state.future;
+    if (future.length === 0) {
+      return;
+    }
+    const target = future[0];
+    this.patch({
+      future: future.slice(1),
+      history: [...this.state.history, this.state.page],
+      page: target,
+      locate: null,
+      selected: {},
+      batch: {},
+      checked: []
+    });
+    if (ROUTE_KEYS.includes(target as RouteId)) {
+      this.setUi({ page: target as RouteId });
+    }
+  }
+
+  refreshPage(): void {
+    if (this.state.page === "home") {
+      this.refreshCatalog();
+    } else {
+      this.bumpOnline();
+    }
+  }
+
+  select(listId: string, key: string): void {
+    this.patch({ selected: { ...this.state.selected, [listId]: key } });
+  }
+
+  selectionOf(listId: string): string {
+    return this.state.selected[listId] ?? "";
+  }
+
+  requestLocate(listId: string, key: string): void {
+    this.patch({ locate: { listId, key } });
+  }
+
+  clearLocate(): void {
+    if (this.state.locate !== null) {
+      this.patch({ locate: null });
+    }
+  }
+
+  setBatch(listId: string, on: boolean): void {
+    this.patch({
+      batch: { ...this.state.batch, [listId]: on },
+      checked: on ? this.state.checked : [],
+      selected: on ? {} : this.state.selected
+    });
+  }
+
+  batchOf(listId: string): boolean {
+    return this.state.batch[listId] === true;
+  }
+
+  toggleChecked(key: string): void {
+    const checked = this.state.checked.includes(key)
+      ? this.state.checked.filter((one) => one !== key)
+      : [...this.state.checked, key];
+    this.patch({ checked });
+  }
+
+  setAllChecked(entries: Entry[], on: boolean): void {
+    this.patch({ checked: on ? entries.map((one) => one.key) : [] });
+  }
+
+  checkedEntries(entries: Entry[]): Entry[] {
+    return entries.filter((one) => this.state.checked.includes(one.key));
+  }
+
+  isAllChecked(entries: Entry[]): boolean {
+    return entries.length > 0 && entries.every((one) => this.state.checked.includes(one.key));
+  }
+
+  /* 喜欢与最近播放: 状态只存浏览器本地 */
+  toggleLiked(key: string): void {
+    if (key === "") {
+      return;
+    }
+    const liked = this.state.liked.includes(key)
+      ? this.state.liked.filter((one) => one !== key)
+      : [key, ...this.state.liked];
+    this.patch({ liked });
+    this.persistSoon();
+  }
+
+  removeLiked(keys: string[]): void {
+    if (keys.length === 0) {
+      return;
+    }
+    const set = new Set(keys);
+    this.patch({ liked: this.state.liked.filter((one) => !set.has(one)) });
+    this.persistSoon();
+  }
+
+  recordRecent(key: string): void {
+    if (key === "") {
+      return;
+    }
+    const rest = this.state.recent.filter((one) => one !== key);
+    const recent = [key, ...rest].slice(0, design.recentListSize);
+    this.patch({ recent });
+    this.persistSoon();
+  }
+
+  removeRecent(keys: string[]): void {
+    if (keys.length === 0) {
+      return;
+    }
+    const set = new Set(keys);
+    this.patch({ recent: this.state.recent.filter((one) => !set.has(one)) });
+    this.persistSoon();
+  }
+
+  /* 播放 */
+  playRow(entry: Entry, list: Entry[]): void {
+    if (this.state.queue.length === 0) {
+      void this.playAll(list, entry.key);
+      return;
+    }
+    void this.playEntry(entry);
+  }
+
+  async playAll(list: Entry[], startKey?: string): Promise<boolean> {
+    if (list.length === 0) {
+      return false;
+    }
+    let queue = list.map((one) => ({ ...one }));
+    if (this.state.playMode === 0) {
+      queue = shuffle(queue);
+    }
+    const start = startKey ?? queue[0].key;
+    const idx = Math.max(0, queue.findIndex((one) => one.key === start));
+    this.patch({ queue });
+    return this.playEntry(queue[idx]);
+  }
+
+  async playEntry(entry: Entry): Promise<boolean> {
+    const urls = online.mediaUrlCandidates(entry.onlineId);
+    if (urls.length === 0) {
+      this.showToast("曲库尚未就绪: " + entry.songname);
+      return false;
+    }
+    this.candidates = urls;
+    this.candidateIndex = 0;
+    if (!this.state.queue.some((one) => one.key === entry.key)) {
+      this.patch({ queue: this.insertAfterCurrent(this.state.queue.slice(), entry) });
+    }
+    this.patch({
+      currentKey: entry.key,
+      positionMs: 0,
+      durationMs: entry.duration > 0 ? entry.duration * 1000 : 0
+    });
+    loadAudio(urls[0], 0);
+    playAudio();
+    this.recordRecent(entry.key);
+    this.persistSoon();
+    return true;
+  }
+
+  private insertAfterCurrent(queue: Entry[], entry: Entry): Entry[] {
+    const without = queue.filter((one) => one.key !== entry.key);
+    const cur = without.findIndex((one) => one.key === this.state.currentKey);
+    if (cur < 0) {
+      return [...without, entry];
+    }
+    const next = without.slice();
+    next.splice(cur + 1, 0, entry);
+    return next;
+  }
+
+  insertNext(entry: Entry): void {
+    this.patch({ queue: this.insertAfterCurrent(this.state.queue, entry) });
+    this.persistSoon();
+  }
+
+  insertNextMany(list: Entry[]): void {
+    let queue = this.state.queue.slice();
+    for (const one of list) {
+      const without = queue.filter((item) => item.key !== one.key);
+      const cur = without.findIndex((item) => item.key === this.state.currentKey);
+      if (cur < 0) {
+        queue = [...without, one];
+      } else {
+        const next = without.slice();
+        next.splice(cur + 1, 0, one);
+        queue = next;
+      }
+    }
+    this.patch({ queue });
+    this.persistSoon();
+  }
+
+  removeFromQueue(key: string): void {
+    if (key === this.state.currentKey) {
+      return;
+    }
+    this.patch({ queue: this.state.queue.filter((one) => one.key !== key) });
+    this.persistSoon();
+  }
+
+  clearQueue(): void {
+    this.patch({ queue: this.state.queue.filter((one) => one.key === this.state.currentKey) });
+    this.persistSoon();
+  }
+
+  currentEntry(): Entry | null {
+    return this.state.queue.find((one) => one.key === this.state.currentKey) ?? null;
+  }
+
+  setPlayMode(mode: PlayMode): void {
+    if (mode === 0) {
+      this.patch({ playMode: mode, queue: shuffle(this.state.queue).map((one) => ({ ...one })) });
+    } else {
+      this.patch({ playMode: mode });
+    }
+    this.persistSoon();
+  }
+
+  togglePlay(): void {
+    if (this.state.currentKey === "") {
+      const first = this.state.queue[0] ?? null;
+      if (first !== null) {
+        void this.playEntry(first);
+      }
+      return;
+    }
+    if (this.state.playing) {
+      pauseAudio();
+      this.patch({ playing: false });
+      this.persistSoon();
+    } else {
+      if (this.candidates.length === 0 || !audioHasSource()) {
+        const entry = this.currentEntry();
+        if (entry !== null) {
+          void this.playEntry(entry);
+          return;
+        }
+      }
+      if (Math.abs(audioPositionMs() - this.state.positionMs) > 500) {
+        seekAudio(this.state.positionMs);
+      }
+      playAudio();
+    }
+  }
+
+  stop(): void {
+    stopAudio();
+    this.patch({ playing: false, positionMs: 0 });
+    this.persistSoon();
+  }
+
+  seek(ms: number): void {
+    this.seekAndKeep(ms);
+  }
+
+  private seekAndKeep(ms: number): void {
+    seekAudio(ms);
+    this.patch({ positionMs: ms });
+  }
+
+  setVolume(volume: number): void {
+    const v = clamp(Math.round(volume), 0, 100);
+    setAudioVolume(v);
+    this.patch({ volume: v, lastVolume: v > 0 ? v : this.state.lastVolume });
+    this.persistSoon();
+  }
+
+  toggleMute(): void {
+    if (this.state.volume === 0) {
+      this.setVolume(this.state.lastVolume > 0 ? this.state.lastVolume : 100);
+    } else {
+      setAudioVolume(0);
+      this.patch({ volume: 0, lastVolume: this.state.volume });
+      this.persistSoon();
+    }
+  }
+
+  changeVolume(delta: number): void {
+    this.setVolume(this.state.volume + delta);
+  }
+
+  playNext(auto = false): boolean {
+    const queue = this.state.queue;
+    if (queue.length === 0) {
+      return false;
+    }
+    const idx = queue.findIndex((one) => one.key === this.state.currentKey);
+    if (idx < 0) {
+      void this.playEntry(queue[0]);
+      return true;
+    }
+    if (idx + 1 < queue.length) {
+      void this.playEntry(queue[idx + 1]);
+      return true;
+    }
+    if (this.state.playMode === 1) {
+      if (auto) {
+        this.stop();
+      }
+      return false;
+    }
+    void this.playEntry(queue[0]);
+    return true;
+  }
+
+  playPrev(): boolean {
+    const queue = this.state.queue;
+    if (queue.length === 0) {
+      return false;
+    }
+    const idx = queue.findIndex((one) => one.key === this.state.currentKey);
+    if (idx < 0) {
+      void this.playEntry(queue[0]);
+      return true;
+    }
+    if (idx - 1 >= 0) {
+      void this.playEntry(queue[idx - 1]);
+      return true;
+    }
+    if (this.state.playMode === 1) {
+      return false;
+    }
+    void this.playEntry(queue[queue.length - 1]);
+    return true;
+  }
+
+  private handleEnded(): void {
+    if (this.state.playMode === 2) {
+      seekAudio(0);
+      playAudio();
+      return;
+    }
+    const queue = this.state.queue;
+    const idx = queue.findIndex((one) => one.key === this.state.currentKey);
+    if (idx >= 0 && idx + 1 < queue.length) {
+      void this.playEntry(queue[idx + 1]);
+      return;
+    }
+    if (this.state.playMode === 1) {
+      this.stop();
+      return;
+    }
+    if (this.state.playMode === 0) {
+      this.patch({ queue: shuffle(queue).map((one) => ({ ...one })) });
+    }
+    if (queue.length > 0) {
+      void this.playEntry(this.state.queue[0]);
+    }
+  }
+
+  /* 播放失败: 依次换数据根, 候选用尽后提示并停下 */
+  private handlePlayError(): void {
+    if (this.candidateIndex + 1 < this.candidates.length) {
+      online.markMediaDead(this.candidates[this.candidateIndex]);
+      this.candidateIndex += 1;
+      loadAudio(this.candidates[this.candidateIndex], this.state.positionMs);
+      if (!this.restoring) {
+        playAudio();
+      }
+      return;
+    }
+    const entry = this.currentEntry();
+    if (this.candidates.length > 0) {
+      online.markMediaDead(this.candidates[this.candidateIndex]);
+    }
+    this.patch({ playing: false });
+    this.showToast("播放失败: " + (entry?.songname ?? ""));
+  }
+
+  /* 断点恢复: 只还原现场, 不代替用户按下播放 */
+  private async restorePlayback(): Promise<void> {
+    const entry = this.currentEntry();
+    if (entry === null) {
+      this.patch({ currentKey: "" });
+      return;
+    }
+    const urls = online.mediaUrlCandidates(entry.onlineId);
+    if (urls.length === 0) {
+      return;
+    }
+    this.candidates = urls;
+    this.candidateIndex = 0;
+    this.restoring = true;
+    loadAudio(urls[0], this.state.positionMs);
+    window.setTimeout(() => {
+      this.restoring = false;
+      if (!this.state.playing) {
+        pauseAudio();
+      }
+    }, 800);
+    this.patch({ playing: false });
+  }
+
+  /* 搜索: 结果页只由搜索进入, 不写界面状态 */
+  search(keyword: string): boolean {
+    const kw = String(keyword ?? "").trim();
+    if (kw === "") {
+      this.showToast("搜索关键字为空");
+      return false;
+    }
+    const origin = this.state.page === "result" ? this.state.result?.origin ?? "home" : this.state.page;
+    const list = this.entriesFor(origin);
+    const hits = searchItems(
+      kw,
+      list.map((one) => ({
+        songname: one.songname,
+        singer: one.singer,
+        path: one.key.startsWith(design.onlineKeyTag) ? one.key.slice(design.onlineKeyTag.length) : one.key
+      }))
+    );
+    /* 搜索入参里的路径已去掉在线前缀, 这里按同样的形式回查条目 */
+    const byPath = new Map(
+      list.map((one) => [
+        one.key.startsWith(design.onlineKeyTag) ? one.key.slice(design.onlineKeyTag.length) : one.key,
+        one
+      ])
+    );
+    const result = hits.map((one) => byPath.get(one.path)).filter((one): one is Entry => one !== undefined);
+    /* 停在结果页再搜不重复入历史栈 */
+    const onResult = this.state.page === "result";
+    this.patch({
+      result: { keyword: kw, list: result, origin },
+      history: onResult ? this.state.history : [...this.state.history, this.state.page],
+      future: onResult ? this.state.future : [],
+      page: "result",
+      selected: {}
+    });
+    return true;
+  }
+
+  /* 在线曲库的拉取与加载条: 手动刷新与首次加载都占用同一条进度反馈 */
+  refreshCatalog(): boolean {
+    if (online.fetching) {
+      this.showToast("已有拉取在途");
+      return false;
+    }
+    if (!online.refreshNow()) {
+      return false;
+    }
+    this.watchCatalog("在线曲库已更新");
+    return true;
+  }
+
+  private watchCatalog(tip: string): void {
+    if (!this.startLoading("catalog", tip)) {
+      return;
+    }
+    if (this.catalogTimer !== null) {
+      window.clearInterval(this.catalogTimer);
+    }
+    let progress = 20;
+    this.updateLoading("catalog", progress);
+    this.catalogTimer = window.setInterval(() => {
+      if (online.fetching) {
+        progress = Math.min(90, progress + 6);
+        this.updateLoading("catalog", progress);
+        return;
+      }
+      if (this.catalogTimer !== null) {
+        window.clearInterval(this.catalogTimer);
+        this.catalogTimer = null;
+      }
+      if (online.lastFetchOk) {
+        this.updateLoading("catalog", 100);
+      } else {
+        this.stopLoading("catalog");
+        this.showToast("在线曲库加载失败");
+      }
+    }, 180);
+  }
+
+  /* 加载进度条: 单使用者, 后来者被拒绝 */
+  startLoading(owner: string, tip: string): boolean {
+    if (this.state.loading.using && this.state.loading.owner !== owner) {
+      return false;
+    }
+    if (this.loadingTimer !== null) {
+      window.clearTimeout(this.loadingTimer);
+      this.loadingTimer = null;
+    }
+    this.patch({ loading: { using: true, value: 0, tip, owner } });
+    return true;
+  }
+
+  updateLoading(owner: string, value: number): void {
+    const st = this.state.loading;
+    if (!st.using || st.owner !== owner) {
+      return;
+    }
+    const v = clamp(Math.round(value), 0, 100);
+    this.patch({ loading: { ...st, value: v } });
+    if (v >= 100) {
+      this.finishLoading(owner);
+    }
+  }
+
+  stopLoading(owner: string): void {
+    if (this.state.loading.using && this.state.loading.owner === owner) {
+      this.patch({ loading: { using: false, value: 0, tip: "", owner: "" } });
+    }
+  }
+
+  finishLoading(owner: string): void {
+    const st = this.state.loading;
+    if (!st.using || st.owner !== owner) {
+      return;
+    }
+    this.patch({ loading: { ...st, value: 100 } });
+    if (this.loadingTimer !== null) {
+      window.clearTimeout(this.loadingTimer);
+    }
+    this.loadingTimer = window.setTimeout(() => {
+      this.loadingTimer = null;
+      this.showToast(st.tip);
+      if (this.state.loading.owner === owner) {
+        this.patch({ loading: { using: false, value: 0, tip: "", owner: "" } });
+      }
+    }, 300);
+  }
+
+  showToast(text: string): void {
+    if (text === "") {
+      return;
+    }
+    if (this.toastTimer !== null) {
+      window.clearTimeout(this.toastTimer);
+    }
+    this.patch({ toast: { text, id: Date.now() } });
+    this.toastTimer = window.setTimeout(() => {
+      this.toastTimer = null;
+      this.patch({ toast: null });
+    }, 2000);
+  }
+
+  /* 歌词: 在线曲目按歌词名拉取, 本地曲目已不在 web 端范围内 */
+  async loadLyrics(entry: Entry | null): Promise<{ text: string; placeholder: boolean }> {
+    if (entry === null || entry.lyricsName === "") {
+      return { text: "", placeholder: false };
+    }
+    const text = await online.requestLyrics(entry.lyricsName, this.state.ui.lyricsEnhanced);
+    return { text, placeholder: false };
+  }
+}
+
+const store = new AppStore();
+export const appStoreInstance = store;
+
+export function getStore(): AppStore {
+  return store;
+}
