@@ -1,0 +1,111 @@
+/* 设计令牌与基础样式: 尺度与档位集中在变量里, 配色由主题在根元素上注入 */
+
+:root {
+  color-scheme: light;
+  --canvas-color: #f0f0f0;
+  --left-sidebar-color: #f0f0f0;
+  --left-sidebar-header-color: #f0f0f0;
+  --main-area-color: #f6f6f6;
+  --top-nav-bar-color: #f6f6f6;
+  --text-color: #1a1a1a;
+  --btn-icon-color: #434343;
+  --btn-hover-color: #00eb81;
+  --hover-dark-color: #e8e8e8;
+  --chose-dark-color: #d8d8d8;
+  --chose-cyan-color: #00cc65;
+  --forbd-dark-color: #bcbcbc;
+  --sub-grey: #e0e0e0;
+  --btn-icon-red: #f45555;
+  --btn-hover-red: #e44545;
+  --warn-red: #ff4411;
+  --radius-surface: 7px;
+  --sidebar-wide: 220px;
+  --sidebar-narrow: 75px;
+  --default-ui-font: system-ui, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  --ui-font: var(--default-ui-font);
+  --lyrics-font: var(--default-ui-font);
+  --fade-fast: 120ms;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--canvas-color);
+  color: var(--text-color);
+  font-family: var(--ui-font);
+  font-size: 14px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 隐藏浏览器原生滚动条, 由界面自绘细滚动条 */
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+*::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+html {
+  overflow: hidden;
+}
+
+/* 视口小于最小可用尺寸时整体滚动, 不做移动端重排 */
+body {
+  overflow: auto;
+}
+
+button {
+  font-family: inherit;
+  color: inherit;
+}
+
+input,
+textarea {
+  font-family: inherit;
+}
+
+input:focus-visible,
+button:focus-visible {
+  outline: 1px solid var(--chose-cyan-color);
+  outline-offset: 1px;
+}
+
+::selection {
+  background: var(--chose-dark-color);
+}
+
+/* 通用图标: 用 svg 作为遮罩, 颜色由 background-color 决定 */
+.icon {
+  display: inline-block;
+  flex: none;
+  background-color: currentColor;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+}
+
+.boot {
+  position: fixed;
+  inset: 0;
+  background: var(--canvas-color);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}

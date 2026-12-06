@@ -1,0 +1,11 @@
+# 依赖与构建产物
+node_modules/
+.next/
+dist/
+*.tsbuildinfo
+
+# 本地密钥
+.env
+.env.local
+.env.*.local
+
