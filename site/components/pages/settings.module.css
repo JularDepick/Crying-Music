@@ -1,0 +1,129 @@
+/* 设置页: 分组标题, 按键绑定与关于 */
+
+.body {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+}
+
+.scroller {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  padding: 5px 40px 48px;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 720px;
+}
+
+.label {
+  margin-top: 6px;
+  font-size: 15px;
+  color: var(--text-color);
+}
+
+.note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--btn-icon-color);
+  max-width: 640px;
+}
+
+.keyRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.keyLabel {
+  width: 120px;
+  font-size: 14px;
+  color: var(--text-color);
+}
+
+.keyCombo {
+  width: 170px;
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--btn-icon-color);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  padding: 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.keyCombo:hover {
+  border-color: var(--sub-grey);
+}
+
+.keyComboOn {
+  color: var(--chose-cyan-color);
+  border-color: var(--chose-cyan-color);
+}
+
+.aboutName {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--text-color);
+}
+
+.aboutMeta {
+  font-size: 13px;
+  color: var(--btn-icon-color);
+}
+
+.aboutDesc {
+  margin: 2px 0 6px;
+  font-size: 13px;
+  line-height: 1.8;
+  color: var(--text-color);
+  max-width: 640px;
+}
+
+.link {
+  color: var(--chose-cyan-color);
+  text-decoration: none;
+  word-break: break-all;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+.depList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.depRow {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.depName {
+  width: 90px;
+  color: var(--text-color);
+}
+
+.depLicense {
+  color: var(--btn-icon-color);
+}
+
+.authorFoot {
+  margin-top: 18px;
+  font-size: 12px;
+  color: var(--btn-icon-color);
+}

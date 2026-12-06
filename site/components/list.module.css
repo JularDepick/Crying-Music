@@ -1,0 +1,567 @@
+/* 页面骨架与歌曲列表: 标题, 功能行, 排序表头, 委托行, 悬浮按钮 */
+
+.page {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.header {
+  flex: none;
+  padding: 0 40px 10px;
+}
+
+.title {
+  margin: 0;
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--text-color);
+  line-height: 1.25;
+}
+
+.tabs {
+  display: flex;
+  padding-top: 5px;
+}
+
+.functionRow {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin: 20px 40px 0;
+  flex-wrap: wrap;
+}
+
+.functionRowFlush {
+  margin-top: 20px;
+}
+
+.sortHead {
+  flex: none;
+  height: 20px;
+  margin: 0 40px;
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+  color: var(--text-color);
+}
+
+.sortCol {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  position: relative;
+}
+
+.sortBtn {
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-color);
+  font-size: 13px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+}
+
+.sortBtn:hover {
+  color: var(--chose-cyan-color);
+}
+
+.sortPad {
+  padding-left: 10px;
+}
+
+.listArea {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+  margin-top: 5px;
+}
+
+.listScroll {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.row {
+  position: relative;
+  height: 60px;
+  margin: 0 40px;
+  border-radius: 10px;
+  background: var(--main-area-color);
+  cursor: default;
+  user-select: none;
+}
+
+.rowOdd {
+  background: var(--canvas-color);
+}
+
+.rowHover:hover {
+  background: var(--hover-dark-color);
+}
+
+.rowSelected {
+  background: var(--chose-dark-color);
+}
+
+.rowInner {
+  position: relative;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+}
+
+.check {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1.5px solid var(--btn-icon-color);
+  background: transparent;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+  flex: none;
+}
+
+.checkOn {
+  border-color: var(--chose-cyan-color);
+  background: var(--chose-cyan-color);
+}
+
+.cover {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  overflow: hidden;
+  flex: none;
+  border: none;
+  padding: 0;
+  background: var(--hover-dark-color);
+  cursor: pointer;
+}
+
+.coverImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.coverMask {
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  background: transparent;
+  transition: background var(--fade-fast) ease;
+}
+
+.row:hover .coverMask {
+  background: rgba(0, 0, 0, 0.3);
+}
+
+.coverMaskOn {
+  background: rgba(0, 0, 0, 0.3);
+}
+
+.coverIcon {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--main-area-color);
+  opacity: 0;
+  transition: opacity var(--fade-fast) ease, color var(--fade-fast) ease;
+}
+
+.row:hover .coverIcon {
+  opacity: 1;
+  color: var(--btn-hover-color);
+}
+
+.coverBars {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--main-area-color);
+}
+
+.row:hover .coverBars {
+  display: none;
+}
+
+.textCol {
+  width: 240px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.songName {
+  font-size: 14px;
+  color: var(--text-color);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.singer {
+  font-size: 13px;
+  color: var(--text-color);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.playingText {
+  color: var(--chose-cyan-color);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 25px;
+  flex: none;
+}
+
+.hoverOnly {
+  opacity: 0;
+  transition: opacity var(--fade-fast) ease;
+  display: inline-flex;
+}
+
+.row:hover .hoverOnly {
+  opacity: 1;
+}
+
+.mark {
+  background: transparent;
+  color: var(--chose-cyan-color);
+}
+
+.durationCol {
+  position: absolute;
+  top: 50%;
+  left: 72%;
+  width: 28%;
+  transform: translateY(-50%);
+  font-size: 13px;
+  color: var(--text-color);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.progressLine {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 4px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--sub-grey);
+  overflow: hidden;
+}
+
+.progressFill {
+  height: 100%;
+  background: var(--chose-cyan-color);
+}
+
+.empty {
+  padding: 40px;
+  font-size: 14px;
+  color: var(--btn-icon-color);
+}
+
+.footer {
+  padding: 16px 40px 24px;
+  font-size: 13px;
+  color: var(--btn-icon-color);
+}
+
+.jumpColumn {
+  position: absolute;
+  right: 15px;
+  bottom: 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  z-index: 4;
+}
+
+.jumpBtn {
+  width: 30px;
+  height: 30px;
+  border-radius: 4px;
+  border: 1.25px solid var(--sub-grey);
+  background: rgba(246, 246, 246, 0.8);
+  color: var(--sub-grey);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.jumpBtn:hover {
+  color: var(--btn-hover-color);
+  border-color: var(--btn-hover-color);
+}
+
+/* 首页推荐封面网格 */
+.gridHost {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+.grid {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  padding: 5px 40px 20px;
+}
+
+.gridInner {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 150px);
+  column-gap: 18px;
+  row-gap: 0;
+  justify-content: start;
+}
+
+.card {
+  width: 150px;
+  height: 204px;
+  position: relative;
+}
+
+.cardCover {
+  position: relative;
+  width: 150px;
+  height: 150px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--hover-dark-color);
+}
+
+.cardImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.cardMask {
+  position: absolute;
+  inset: 0;
+  background: transparent;
+  transition: background var(--fade-fast) ease;
+}
+
+.card:hover .cardMask,
+.cardMaskOn {
+  background: rgba(0, 0, 0, 0.28);
+}
+
+.cardPlay {
+  position: absolute;
+  inset: 0;
+  border: none;
+  background: transparent;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  cursor: pointer;
+  padding: 0;
+}
+
+.cardPlay .icon {
+  opacity: 0;
+  transition: opacity var(--fade-fast) ease;
+}
+
+.card:hover .cardPlay .icon,
+.cardPlaying .cardPlay .icon {
+  opacity: 1;
+}
+
+.card:hover .cardPlay .icon:hover {
+  color: var(--btn-hover-color);
+}
+
+.cardBars {
+  position: absolute;
+  inset: 0;
+  display: none;
+  place-items: center;
+  color: var(--main-area-color);
+}
+
+.cardPlaying:not(:hover) .cardBars {
+  display: grid;
+}
+
+.cardPlaying:not(:hover) .cardPlay .icon {
+  opacity: 0;
+}
+
+.cardName {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 156px;
+  font-size: 14px;
+  color: var(--text-color);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cardSinger {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 176px;
+  font-size: 12px;
+  color: var(--btn-icon-color);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cardPlayingText {
+  color: var(--chose-cyan-color);
+}
+
+.emptyTip {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  min-width: 200px;
+  padding: 10px 20px;
+  border-radius: 8px;
+  border: 1px solid var(--sub-grey);
+  background: var(--main-area-color);
+  font-size: 14px;
+  color: var(--btn-icon-color);
+  text-align: center;
+}
+
+.emptyTipClickable {
+  cursor: pointer;
+}
+
+/* 主题页卡片 */
+.themeGrid {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+.themeScroll {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  padding: 5px 40px 40px;
+}
+
+.themeFlow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  align-content: flex-start;
+}
+
+.themeCard {
+  position: relative;
+  width: 220px;
+  height: 104px;
+  border-radius: 10px;
+  border: 1px solid var(--sub-grey);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 14px;
+  cursor: pointer;
+  transition: border-color var(--fade-fast) ease;
+}
+
+.themeCardCurrent {
+  border: 2px solid var(--chose-cyan-color);
+}
+
+.themeCardHover {
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  background: var(--hover-dark-color);
+  opacity: 0;
+  transition: opacity var(--fade-fast) ease;
+}
+
+.themeCard:hover .themeCardHover {
+  opacity: 0.3;
+}
+
+.themeSwatch {
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px;
+  flex: none;
+}
+
+.themeSwatchRow {
+  height: 11px;
+  border-radius: 4px;
+}
+
+.themeInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  position: relative;
+}
+
+.themeLabel {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.themeState {
+  font-size: 12px;
+}
+
+.themeHeader {
+  flex: none;
+  padding: 0 40px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.themeDesc {
+  font-size: 13px;
+  color: var(--btn-icon-color);
+  line-height: 1.6;
+}

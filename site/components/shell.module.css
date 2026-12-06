@@ -1,0 +1,262 @@
+/* 应用骨架: 侧栏, 顶栏, 主内容区, 播放列表面板容器与全局反馈 */
+
+.app {
+  position: relative;
+  width: 100%;
+  height: 100vh;
+  min-width: 880px;
+  min-height: 540px;
+  display: grid;
+  grid-template-columns: var(--sidebar-w, var(--sidebar-wide)) minmax(0, 1fr);
+  grid-template-rows: 65px minmax(0, 1fr) 80px;
+  padding: 10px;
+  background: var(--canvas-color);
+  font-family: var(--ui-font);
+  overflow: hidden;
+}
+
+.sidebar {
+  grid-row: 1 / span 3;
+  grid-column: 1;
+  position: relative;
+  background: var(--left-sidebar-color);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding-top: 10px;
+  transition: width 160ms ease;
+}
+
+.sidebarHandle {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 5px;
+  cursor: ew-resize;
+  z-index: 3;
+}
+
+.nav {
+  flex: 1;
+  padding-right: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+}
+
+.navItem {
+  height: 50px;
+  width: calc(100% - 14px);
+  margin-left: 7px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 14px;
+  color: var(--text-color);
+  font-size: 14px;
+  cursor: pointer;
+  flex: none;
+  transition: background var(--fade-fast) ease;
+}
+
+.navItem:hover {
+  background: var(--hover-dark-color);
+}
+
+.navItemActive {
+  background: var(--chose-dark-color);
+}
+
+.navCollapsed {
+  padding-left: 0;
+  justify-content: center;
+  width: calc(100% - 14px);
+}
+
+.foot {
+  height: 25px;
+  margin-bottom: 10px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding-left: 20px;
+}
+
+.footCollapsed {
+  padding-left: 0;
+  justify-content: center;
+  gap: 20px;
+}
+
+.brand {
+  flex: none;
+  padding: 0 20px 10px;
+  font-size: 10px;
+  color: var(--forbd-dark-color);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.topNav {
+  grid-column: 2;
+  grid-row: 1;
+  position: relative;
+  height: 65px;
+  background: var(--top-nav-bar-color);
+  border-radius: var(--radius-surface);
+  z-index: 6;
+}
+
+.hisButtons {
+  position: absolute;
+  left: 30px;
+  top: 10px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.searchArea {
+  position: absolute;
+  left: 160px;
+  top: 10px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+}
+
+.searchInput {
+  width: 200px;
+  height: 30px;
+  border: none;
+  border-radius: 8px 0 0 8px;
+  background: var(--forbd-dark-color);
+  color: var(--text-color);
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+.searchInput::placeholder {
+  color: var(--btn-icon-color);
+  opacity: 0.75;
+}
+
+.searchBtn {
+  width: 25px;
+  height: 30px;
+  border: none;
+  border-radius: 0 8px 8px 0;
+  background: var(--forbd-dark-color);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  color: var(--btn-icon-color);
+  transition: color var(--fade-fast) ease;
+}
+
+.searchBtn:hover {
+  color: var(--btn-hover-color);
+}
+
+.main {
+  grid-column: 2;
+  grid-row: 2;
+  position: relative;
+  min-height: 0;
+  background: var(--main-area-color);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+
+.panelHost {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  bottom: 10px;
+  width: 450px;
+  z-index: 30;
+}
+
+.loadingBar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 5px;
+  background: var(--sub-grey);
+  z-index: 60;
+  overflow: hidden;
+}
+
+.loadingFill {
+  height: 100%;
+  background: var(--chose-cyan-color);
+  transition: width 120ms linear;
+}
+
+.toast {
+  position: absolute;
+  z-index: 70;
+  max-width: 70vw;
+  text-align: center;
+  bottom: 95px;
+  left: calc(50% + var(--sidebar-w, 220px) / 2);
+  transform: translateX(-50%);
+  min-height: 26px;
+  padding: 4px 12px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  background: var(--main-area-color);
+  border: 1px solid var(--sub-grey);
+  color: var(--text-color);
+  font-size: 13px;
+  animation: toastIn 160ms ease;
+  pointer-events: none;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.1);
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 4px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+@media (max-width: 1000px) {
+  .app {
+    padding: 8px;
+  }
+
+  .searchArea {
+    left: 140px;
+  }
+
+  .searchInput {
+    width: 160px;
+  }
+
+  .panelHost {
+    width: min(450px, calc(100% - 20px));
+  }
+}
+
+@media (max-width: 760px) {
+  .searchInput {
+    width: 110px;
+  }
+}

@@ -1,0 +1,485 @@
+/* 播放栏, 弹层与播放列表面板 */
+
+.bar {
+  grid-column: 2;
+  grid-row: 3;
+  position: relative;
+  height: 80px;
+  border-radius: var(--radius-surface);
+  background: var(--main-area-color);
+  z-index: 20;
+}
+
+.left {
+  position: absolute;
+  left: 12.5px;
+  top: 0;
+  bottom: 0;
+  display: flex;
+}
+
+.coverWrap {
+  width: 55px;
+  height: 55px;
+  margin: 12.5px 12.5px 12.5px 0;
+  border-radius: 5px;
+  overflow: hidden;
+  position: relative;
+  flex: none;
+  background: var(--hover-dark-color);
+}
+
+.coverImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.coverOverlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: #fff;
+  transition: background var(--fade-fast) ease;
+}
+
+.coverOverlay:hover {
+  background: rgba(0, 0, 0, 0.4);
+}
+
+.coverOverlay .icon {
+  opacity: 0;
+  transition: opacity var(--fade-fast) ease;
+}
+
+.coverOverlay:hover .icon {
+  opacity: 1;
+}
+
+.info {
+  padding-top: 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+}
+
+.titleViewport {
+  max-width: 180px;
+  height: 18px;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 14px;
+  color: var(--text-color);
+  position: relative;
+}
+
+.titleInner {
+  display: inline-block;
+  white-space: nowrap;
+  will-change: transform;
+}
+
+.titleScrolling {
+  animation: marquee var(--marquee-duration, 6s) linear infinite;
+}
+
+@keyframes marquee {
+  0%,
+  16% {
+    transform: translateX(0);
+  }
+  46%,
+  54% {
+    transform: translateX(var(--marquee-shift, 0px));
+  }
+  84%,
+  100% {
+    transform: translateX(0);
+  }
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 20px;
+}
+
+.center {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: max-content;
+  max-width: calc(100% - 480px);
+}
+
+.rowA {
+  margin-top: 20px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+}
+
+.rowB {
+  margin-top: 6px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text-color);
+}
+
+.playBtn {
+  width: 40px;
+  height: 30px;
+  border: none;
+  border-radius: 15px;
+  background: var(--btn-hover-color);
+  color: var(--text-color);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex: none;
+  padding: 0;
+  transition: filter var(--fade-fast) ease;
+}
+
+.playBtn:hover {
+  filter: brightness(0.94);
+}
+
+.progressWrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.progressSlider {
+  width: 30vw;
+  max-width: 340px;
+  min-width: 160px;
+}
+
+.right {
+  position: absolute;
+  right: 25px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12.5px;
+}
+
+.popWrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.modePanel {
+  position: absolute;
+  bottom: 46px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 90px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--main-area-color);
+  border: 1px solid var(--sub-grey);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+  z-index: 45;
+}
+
+.modeItem {
+  width: 100%;
+  height: 30px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-color);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.modeItem:hover {
+  background: var(--hover-dark-color);
+}
+
+.volumePanel {
+  position: absolute;
+  bottom: 46px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 40px;
+  padding: 8px 0;
+  border-radius: 8px;
+  background: var(--main-area-color);
+  border: 1px solid var(--sub-grey);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  z-index: 45;
+  color: var(--text-color);
+  font-size: 12px;
+}
+
+.morePanel {
+  position: absolute;
+  bottom: 40px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 110px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--main-area-color);
+  border: 1px solid var(--sub-grey);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+  z-index: 45;
+}
+
+.moreItem {
+  width: 100%;
+  height: 30px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-color);
+  font-size: 13px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.moreItem:hover {
+  background: var(--hover-dark-color);
+}
+
+/* 播放列表面板 */
+.panel {
+  position: absolute;
+  inset: 0;
+  background: var(--main-area-color);
+  border: 1px solid var(--sub-grey);
+  border-radius: var(--radius-surface);
+  display: flex;
+  flex-direction: column;
+  z-index: 30;
+  overflow: hidden;
+}
+
+.panelHead {
+  flex: none;
+  padding: 14px 20px 10px;
+  border-bottom: 1px solid var(--sub-grey);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.panelTitle {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-color);
+}
+
+.panelCount {
+  font-size: 13px;
+  color: var(--btn-icon-color);
+  flex: 1;
+}
+
+.panelListWrap {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+.panelList {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+}
+
+.panelRow {
+  position: relative;
+  height: 60px;
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  gap: 10px;
+  border: none;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  cursor: default;
+  color: var(--text-color);
+}
+
+.panelRowOdd {
+  background: var(--canvas-color);
+}
+
+.panelRow:hover {
+  background: var(--hover-dark-color);
+}
+
+.panelRowSelected {
+  background: var(--chose-dark-color);
+}
+
+.panelCoverBtn {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  flex: none;
+  position: relative;
+  z-index: 2;
+}
+
+.panelCover {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  object-fit: cover;
+  display: block;
+  background: var(--hover-dark-color);
+}
+
+.panelText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+}
+
+.panelText small {
+  font-size: 13px;
+  color: var(--btn-icon-color);
+}
+
+.panelPlaying,
+.panelPlaying small {
+  color: var(--chose-cyan-color);
+}
+
+.panelActions {
+  position: absolute;
+  inset: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.panelRemove {
+  position: relative;
+  z-index: 2;
+  margin-left: auto;
+}
+
+.panelEmpty {
+  padding: 24px 20px;
+  font-size: 13px;
+  color: var(--btn-icon-color);
+}
+
+.panelJump {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  z-index: 4;
+}
+
+.jumpBtn {
+  width: 30px;
+  height: 30px;
+  border-radius: 4px;
+  border: 1.25px solid var(--sub-grey);
+  background: rgba(246, 246, 246, 0.8);
+  color: var(--sub-grey);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.jumpBtn:hover {
+  color: var(--btn-hover-color);
+  border-color: var(--btn-hover-color);
+}
+
+/* 播放中的跳动柱 */
+.playingBars {
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  height: 17px;
+  width: 17px;
+  flex: none;
+}
+
+.playingBars span {
+  display: block;
+  width: 2px;
+  height: 100%;
+  border-radius: 1px;
+  background: currentColor;
+  transform-origin: bottom;
+  animation: bounce 1200ms linear infinite;
+}
+
+.playingBarsPaused span {
+  animation-play-state: paused;
+}
+
+@keyframes bounce {
+  0% {
+    transform: scaleY(0.15);
+  }
+  25% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(0.15);
+  }
+  75% {
+    transform: scaleY(0.55);
+  }
+  100% {
+    transform: scaleY(0.15);
+  }
+}
