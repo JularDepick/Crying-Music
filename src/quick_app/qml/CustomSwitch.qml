@@ -19,7 +19,7 @@ Item {
         radius: height/2;
         color: (root.checked? Define.choseCyanColor:Define.forbdDarkColor);
         Behavior on color {
-            ColorAnimation { duration: 120; }
+            ColorAnimation { duration: Motion.fast; easing.type: Motion.easeStandard; }
         }
         Rectangle {
             id: knob;
@@ -30,7 +30,7 @@ Item {
             x: (root.checked? track.width-width-2:2);
             color: "white";
             Behavior on x {
-                NumberAnimation { duration: 120; }
+                NumberAnimation { duration: Motion.fast; easing.type: Motion.easeStandard; }
             }
         }
     }

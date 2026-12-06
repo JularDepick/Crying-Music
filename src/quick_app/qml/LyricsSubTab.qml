@@ -1486,16 +1486,80 @@ Rectangle {
             root.barVisible=true;
         }
     }
+    /* 进入与退出过渡: 整页只动不透明度, 退场走完才收起;
+     * 关闭过渡时直接切换可见性, 与没有过渡时一致 */
+    property bool closing: false;
+    NumberAnimation {
+        id: lyricFadeIn;
+        target: root;
+        property: "opacity";
+        from: 0;
+        to: 1;
+        duration: Motion.slow;
+        easing.type: Motion.easeEnter;
+    }
+    NumberAnimation {
+        id: lyricFadeOut;
+        target: root;
+        property: "opacity";
+        from: 1;
+        to: 0;
+        duration: Motion.slow;
+        easing.type: Motion.easeExit;
+        onFinished: {
+            root.closing=false;
+            root.visible=false;
+        }
+    }
+    /* 关闭过渡时把可能停在半途的不透明度复位 */
+    Connections {
+        target: Motion;
+        function onActiveChanged() {
+            if(Motion.active===true) {
+                return;
+            }
+            lyricFadeIn.stop();
+            lyricFadeOut.stop();
+            root.opacity=1;
+            if(root.closing===true) {
+                root.closing=false;
+                root.visible=false;
+            }
+        }
+    }
     function show() {
+        closing=false;
+        lyricFadeOut.stop();
+        if(Motion.active!==true) {
+            opacity=1;
+            visible=true;
+            return;
+        }
+        opacity=0;
         visible=true;
+        lyricFadeIn.restart();
     }
     function hide() {
+        if(visible!==true) {
+            return;
+        }
         root.closeMenu();
         playerBarSubone.prepareHide();
-        visible=false;
+        if(Motion.active!==true) {
+            opacity=1;
+            visible=false;
+            return;
+        }
+        closing=true;
+        lyricFadeIn.stop();
+        lyricFadeOut.restart();
     }
     function tshow() {
-        visible=!visible;
+        if(visible===true && closing!==true) {
+            hide();
+        } else {
+            show();
+        }
     }
     /* 右键菜单: 定位到点击处; 右下空间不够时改为向左上展开, 最后再夹在页面内,
      * 保证菜单始终贴着鼠标而不被推到页面另一侧 */

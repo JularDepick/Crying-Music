@@ -360,6 +360,9 @@ MainAreaFatherPage {
                             text: (modelData===undefined || modelData===null? "":String(modelData["label"]));
                             font.pixelSize: 14;
                             color: (parent.selected||parent.parent.hovered? Define.choseCyanColor:Define.textColor);
+                            Behavior on color {
+                                ColorAnimation { duration: Motion.fast; easing.type: Motion.easeStandard; }
+                            }
                             transform: Translate {
                                 x: (parent.pressed? 2:0);
                                 y: (parent.pressed? 2:0);
@@ -374,6 +377,9 @@ MainAreaFatherPage {
                         width: 25;
                         radius: 1;
                         color: (parent.selected? Define.choseCyanColor:Define.nocolor);
+                        Behavior on color {
+                            ColorAnimation { duration: Motion.fast; easing.type: Motion.easeStandard; }
+                        }
                     }
                 }
             }
@@ -397,6 +403,17 @@ MainAreaFatherPage {
             x: 40;
             width: settingsFlick.width-80;
             spacing: 10;
+            /* 分类切换过渡: 只动不透明度与横向位移, 不在宽度上做动画 */
+            opacity: (visible? 1:0);
+            Behavior on opacity {
+                NumberAnimation { duration: Motion.base; easing.type: Motion.easeStandard; }
+            }
+            transform: Translate {
+                x: (playTab.visible? 0:12);
+                Behavior on x {
+                    NumberAnimation { duration: Motion.base; easing.type: Motion.easeStandard; }
+                }
+            }
             /* 在线播放策略 */
             Text {
                 color: Define.textColor;
@@ -536,6 +553,21 @@ MainAreaFatherPage {
                     Assist.dlog("界面","界面字体: ",Define.uiFontFamilyResolved);
                 }
             }
+            /* 过渡动画: 关闭时界面切换与控件反馈都不加过渡 */
+            Text {
+                color: Define.textColor;
+                text: "过渡动画";
+                font.pixelSize: 15;
+                font.weight: 400;
+            }
+            CustomSwitch {
+                id: motionSwitch;
+                checked: GlobalFileStorage.motionEnabled();
+                onToggled: (on)=> {
+                    GlobalFileStorage.setMotionEnabled(on);
+                    Assist.dlog("界面","过渡动画: ",on);
+                }
+            }
         }
         /* 歌词与缓存 */
         Column {
@@ -544,6 +576,17 @@ MainAreaFatherPage {
             x: 40;
             width: settingsFlick.width-80;
             spacing: 10;
+            /* 分类切换过渡: 只动不透明度与横向位移, 不在宽度上做动画 */
+            opacity: (visible? 1:0);
+            Behavior on opacity {
+                NumberAnimation { duration: Motion.base; easing.type: Motion.easeStandard; }
+            }
+            transform: Translate {
+                x: (cacheTab.visible? 0:12);
+                Behavior on x {
+                    NumberAnimation { duration: Motion.base; easing.type: Motion.easeStandard; }
+                }
+            }
             /* 歌词增强 */
             Text {
                 color: Define.textColor;
@@ -664,6 +707,17 @@ MainAreaFatherPage {
             x: 40;
             width: settingsFlick.width-80;
             spacing: 10;
+            /* 分类切换过渡: 只动不透明度与横向位移, 不在宽度上做动画 */
+            opacity: (visible? 1:0);
+            Behavior on opacity {
+                NumberAnimation { duration: Motion.base; easing.type: Motion.easeStandard; }
+            }
+            transform: Translate {
+                x: (aboutTab.visible? 0:12);
+                Behavior on x {
+                    NumberAnimation { duration: Motion.base; easing.type: Motion.easeStandard; }
+                }
+            }
             /* 应用名与版本号: 版本号取自 main.cpp 的 setApplicationVersion */
             Text {
                 color: Define.textColor;
@@ -767,6 +821,17 @@ MainAreaFatherPage {
             x: 40;
             width: settingsFlick.width-80;
             spacing: 10;
+            /* 分类切换过渡: 只动不透明度与横向位移, 不在宽度上做动画 */
+            opacity: (visible? 1:0);
+            Behavior on opacity {
+                NumberAnimation { duration: Motion.base; easing.type: Motion.easeStandard; }
+            }
+            transform: Translate {
+                x: (keysTab.visible? 0:12);
+                Behavior on x {
+                    NumberAnimation { duration: Motion.base; easing.type: Motion.easeStandard; }
+                }
+            }
             Text {
                 color: Define.textColor;
                 text: "按键绑定";

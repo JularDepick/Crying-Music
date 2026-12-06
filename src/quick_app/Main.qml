@@ -1226,6 +1226,10 @@ ApplicationWindow {
                 Row {
                     anchors {top:parent.top; bottom:parent.bottom;}
                     x: (leftSidebar.spreaded? Define.windowPadding*2:(leftSidebarHeader.width-width)/2);
+                    /* 展开与折叠过渡: 只动 x, 宽度与内边距保持原样不参与动画 */
+                    Behavior on x {
+                        NumberAnimation { duration: Motion.base; easing.type: Motion.easeStandard; }
+                    }
                     topPadding: 10;
                     spacing: 10;
                     CustomButtonA {
@@ -1341,6 +1345,10 @@ ApplicationWindow {
                         delegate: CustomButtonA {
                             height: 50;
                             x: (leftSidebar.spreaded? Define.windowRadius:(parent.width-width)/2);
+                            /* 展开与折叠过渡: 图标行只滑动位置, 按钮宽度直接切到新档 */
+                            Behavior on x {
+                                NumberAnimation { duration: Motion.base; easing.type: Motion.easeStandard; }
+                            }
                             width: (leftSidebar.spreaded? (parent.width-Define.windowRadius*2):height);
                             property var obj2: leftSidebar.svg2obj[svgname];
                             transEnabled: false;
@@ -1352,6 +1360,9 @@ ApplicationWindow {
                                 Row {
                                     anchors.verticalCenter: parent.verticalCenter;
                                     x: (leftSidebar.spreaded? Define.windowRadius*2:(parent.width-width)/2);
+                                    Behavior on x {
+                                        NumberAnimation { duration: Motion.base; easing.type: Motion.easeStandard; }
+                                    }
                                     spacing: 8;
                                     property var obj4: parent.obj3;
                                     ColorImage  {
@@ -1388,6 +1399,9 @@ ApplicationWindow {
                     anchors.verticalCenter: parent.verticalCenter;
                     anchors.leftMargin: Define.windowPadding;
                     x: (leftSidebar.spreaded? (Define.windowPadding*2):(parent.width-width)/2);
+                    Behavior on x {
+                        NumberAnimation { duration: Motion.base; easing.type: Motion.easeStandard; }
+                    }
                     spacing: 20;
                     CustomButtonA {
                         icon.source: `qrc:/assets/iconfont/leftsidebar/spread${leftSidebar.spreaded? "ed":""}.svg`;
@@ -1556,14 +1570,31 @@ ApplicationWindow {
                 }
                 return "";
             }
-            function _show(which) {
+            /* 换页: dir 为 1 表示前进, -1 表示后退, 0 表示不区分方向;
+             * 过渡只动不透明度与横向位移, 关闭过渡时两者直接取终值 */
+            function _show(which,dir) {
                 if(curr===which) {
                     return;
                 }
                 Assist.dlog("界面","换页: ",routeKeyOf(which));
+                /* 上一页立即复位: 不留上一次过渡的中间位移与半透明 */
                 curr.visible=false;
+                curr.motionShift=0;
+                curr.opacity=1;
                 curr=which;
                 curr.visible=true;
+                if(Motion.active!==true) {
+                    curr.motionShift=0;
+                    curr.opacity=1;
+                } else {
+                    var d=(typeof dir==="number"? dir:0);
+                    curr.opacity=0;
+                    curr.motionShift=Motion.pageEnterShift(d);
+                    pageFadeIn.target=curr;
+                    pageSlideIn.target=curr;
+                    pageFadeIn.restart();
+                    pageSlideIn.restart();
+                }
                 /* 每次真正换页都把当前页写进界面状态, 供下次启动停在同一页;
                  * 搜索结果页没有路由键, 不进界面状态, 重启后回到发起搜索前的页面 */
                 var key=routeKeyOf(which);
@@ -1584,7 +1615,7 @@ ApplicationWindow {
                     GlobalFileStorage.setMainAreaPage("home");
                     obj=mainArea_HomePage;
                 }
-                _show(obj);
+                _show(obj,0);
                 return true;
             }
             function undo() {
@@ -1599,7 +1630,7 @@ ApplicationWindow {
                 var rarr=rhis.slice();
                 rarr.push(curr);
                 rhis=rarr;
-                _show(utop);
+                _show(utop,-1);
             }
             function redo() {
                 if(rhis.length<=0) {
@@ -1613,7 +1644,7 @@ ApplicationWindow {
                 var uarr=uhis.slice();
                 uarr.push(curr);
                 uhis=uarr;
-                _show(rtop);
+                _show(rtop,1);
             }
             function jump2(which) {
                 if(curr===which) {
@@ -1624,11 +1655,39 @@ ApplicationWindow {
                 uarr.push(curr);
                 uhis=uarr;
                 rhis=[];
-                _show(which);
+                _show(which,1);
             }
             function refresh() {
                 if(curr!==undefined && curr.refresh) {
                     curr.refresh();
+                }
+            }
+            /* 换页过渡: 只动不透明度与横向位移, 时长与曲线取过渡单例 */
+            NumberAnimation {
+                id: pageFadeIn;
+                property: "opacity";
+                to: 1;
+                duration: Motion.slow;
+                easing.type: Motion.easeEnter;
+            }
+            NumberAnimation {
+                id: pageSlideIn;
+                property: "motionShift";
+                to: 0;
+                duration: Motion.slow;
+                easing.type: Motion.easeEnter;
+            }
+            /* 关闭过渡时把换页可能留下的中间状态复位 */
+            Connections {
+                target: Motion;
+                function onActiveChanged() {
+                    if(Motion.active===true) {
+                        return;
+                    }
+                    pageFadeIn.stop();
+                    pageSlideIn.stop();
+                    curr.opacity=1;
+                    curr.motionShift=0;
                 }
             }
             MainAreaProfilePage {
@@ -1720,7 +1779,20 @@ ApplicationWindow {
             width: 450;
             border.color: Define.subGrey;
             border.width: 1;
-            visible: playerBar.listVisible;
+            /* 展开与收起过渡: 只动不透明度与横向位移, 宽度不参与动画, 避免布局重算;
+             * 收起动画走完才真正不可见, 此后不再接管点击 */
+            opacity: (playerBar.listVisible? 1:0);
+            visible: (playerBar.listVisible || opacity>0.01);
+            Behavior on opacity {
+                NumberAnimation { duration: Motion.base; easing.type: Motion.easeStandard; }
+            }
+            transform: Translate {
+                id: playingListShift;
+                x: (playerBar.listVisible? 0:28);
+                Behavior on x {
+                    NumberAnimation { duration: Motion.base; easing.type: Motion.easeStandard; }
+                }
+            }
             /* 收起时复位清空按钮的确认态: 可见性切换发生在这层外壳上, 子项自身恒可见 */
             onVisibleChanged: {
                 if(visible!==true) {

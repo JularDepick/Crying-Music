@@ -78,7 +78,12 @@ Item {
         width: root.triggerWidth;
         height: root.controlHeight;
         radius: 8;
-        color: (boxHover.hovered? Define.choseDarkColor:Define.hoverDarkColor);
+        /* 悬停底色走一个独立颜色属性, 用它承载过渡 */
+        property color boxColor: (boxHover.hovered? Define.choseDarkColor:Define.hoverDarkColor);
+        color: boxColor;
+        Behavior on boxColor {
+            ColorAnimation { duration: Motion.fast; easing.type: Motion.easeStandard; }
+        }
         Text {
             anchors.centerIn: parent;
             width: parent.width-16;
@@ -105,6 +110,32 @@ Item {
         height: Math.min(root.listMaxHeight,list.contentHeight+8);
         padding: 4;
         closePolicy: Popup.CloseOnPressOutside|Popup.CloseOnEscape;
+        /* 展开与收起过渡: 只动不透明度与缩放, 不改位置与尺寸 */
+        enter: Transition {
+            NumberAnimation {
+                property: "opacity";
+                from: 0;
+                to: 1;
+                duration: Motion.fast;
+                easing.type: Motion.easeEnter;
+            }
+            NumberAnimation {
+                property: "scale";
+                from: 0.94;
+                to: 1;
+                duration: Motion.fast;
+                easing.type: Motion.easeEnter;
+            }
+        }
+        exit: Transition {
+            NumberAnimation {
+                property: "opacity";
+                from: 1;
+                to: 0;
+                duration: Motion.fast;
+                easing.type: Motion.easeExit;
+            }
+        }
         background: Rectangle {
             radius: 8;
             color: Define.mainAreaColor;
@@ -127,6 +158,9 @@ Item {
                         anchors.margins: 1;
                         radius: 6;
                         color: (rowHover.hovered? Define.hoverDarkColor:Define.nocolor);
+                        Behavior on color {
+                            ColorAnimation { duration: Motion.fast; easing.type: Motion.easeStandard; }
+                        }
                     }
                     Text {
                         anchors.centerIn: parent;

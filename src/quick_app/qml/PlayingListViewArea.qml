@@ -127,6 +127,10 @@ Rectangle {
                     }
                     /* 选中的行用深灰背景; 正在播放的行不用背景色区分, 只用下面那行青色文字标识, 两者可以同时成立 */
                     color: (selectedRow? Define.choseDarkColor:(hoveredRow? Define.hoverDarkColor:(index%2===1? Define.canvasColor:Define.mainAreaColor)));
+                    /* 悬停与选中过渡: 只动行底色, 不改行高 */
+                    Behavior on color {
+                        ColorAnimation { duration: Motion.fast; easing.type: Motion.easeStandard; }
+                    }
                     MouseArea {
                         id: playingBoxClick;
                         anchors.fill: parent;

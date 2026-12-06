@@ -190,7 +190,12 @@ MainAreaFatherPage {
                         Rectangle {
                             anchors.fill: parent;
                             radius: 10;
-                            color: ((cardBox.playingRow||cardBox.hoveredCard)? Qt.rgba(0,0,0,0.28):Define.nocolor);
+                            /* 暗层用不透明度过渡, 底色固定, 不参与颜色插值 */
+                            color: Qt.rgba(0,0,0,0.28);
+                            opacity: ((cardBox.playingRow||cardBox.hoveredCard)? 1:0);
+                            Behavior on opacity {
+                                NumberAnimation { duration: Motion.fast; easing.type: Motion.easeStandard; }
+                            }
                         }
                         MouseArea {
                             id: coverClick;
@@ -207,8 +212,18 @@ MainAreaFatherPage {
                             /* 图标按原尺寸的三倍放大, 按钮同步放大以容下图标 */
                             width: 54;
                             height: 54;
-                            /* 正在播放的卡片常显这个按钮, 其余卡片仍然只在悬停时浮出 */
-                            visible: (cardBox.hoveredCard===true || cardBox.playingRow===true);
+                            /* 正在播放的卡片常显这个按钮, 其余卡片仍然只在悬停时浮出;
+                             * 浮出过渡只动缩放与不透明度, 退场动画走完才真正不可见 */
+                            visible: (cardBox.hoveredCard===true || cardBox.playingRow===true
+                                      || coverPlayBtn.opacity>0.01);
+                            opacity: ((cardBox.hoveredCard===true || cardBox.playingRow===true)? 1:0);
+                            scale: ((cardBox.hoveredCard===true || cardBox.playingRow===true)? 1:0.82);
+                            Behavior on opacity {
+                                NumberAnimation { duration: Motion.fast; easing.type: Motion.easeStandard; }
+                            }
+                            Behavior on scale {
+                                NumberAnimation { duration: Motion.fast; easing.type: Motion.easeStandard; }
+                            }
                             /* 图标与列表行同一套口径: 正在播放且不悬停时让位给跳动的柱子;
                              * 悬停时按播放器实际状态给暂停或播放图标, 未在播放的卡片给播放图标 */
                             icon.source: {

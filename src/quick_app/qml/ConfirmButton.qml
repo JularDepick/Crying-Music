@@ -104,6 +104,9 @@ CustomButtonA {
                 source: root.icon.source;
                 color: (root.confirming===true? root.warnColor
                                               :(root.hovered===true? Define.btnHoverColor:Define.btnIconColor));
+                Behavior on color {
+                    ColorAnimation { duration: Motion.fast; easing.type: Motion.easeStandard; }
+                }
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter;
@@ -117,8 +120,18 @@ CustomButtonA {
     background: Rectangle {
         anchors.fill: parent;
         radius: root.cornerRadius;
-        color: (root.hovered===true? root.idleHoverColor:root.idleColor);
+        /* 悬停与确认态的底色过渡: 只动颜色, 不改几何 */
+        property color bodyColor: (root.hovered===true? root.idleHoverColor:root.idleColor);
+        color: bodyColor;
+        Behavior on bodyColor {
+            ColorAnimation { duration: Motion.fast; easing.type: Motion.easeStandard; }
+        }
         border.width: (root.confirming===true? Math.max(1,root.idleBorderWidth):root.idleBorderWidth);
-        border.color: (root.confirming===true? root.warnColor:root.idleBorderColor);
+        /* 边框色同样走一个独立颜色属性, 确认态的描边渐入 */
+        property color edgeColor: (root.confirming===true? root.warnColor:root.idleBorderColor);
+        border.color: edgeColor;
+        Behavior on edgeColor {
+            ColorAnimation { duration: Motion.fast; easing.type: Motion.easeStandard; }
+        }
     }
 }

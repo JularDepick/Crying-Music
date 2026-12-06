@@ -17,7 +17,13 @@ Button {
     background: Item {}
     /* 悬停是否变色: 关闭后由使用方自定义颜色策略 */
     property bool hoverColorEnabled: true;
-    icon.color: (hovered&&hoverColorEnabled? Define.btnHoverColor:Define.btnIconColor);
+    /* 图标色单独取一个颜色属性承载过渡, 再喂给图标色;
+     * 时长取过渡单例的档位, 关闭过渡时为 0, 与直接切换一致 */
+    property color iconColor: (hovered&&hoverColorEnabled? Define.btnHoverColor:Define.btnIconColor);
+    Behavior on iconColor {
+        ColorAnimation { duration: Motion.fast; easing.type: Motion.easeStandard; }
+    }
+    icon.color: iconColor;
     /* 按下是否产生位移动效 */
     property bool transEnabled: true;
     transform: Translate {

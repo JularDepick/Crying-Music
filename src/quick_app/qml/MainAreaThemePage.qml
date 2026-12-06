@@ -69,7 +69,16 @@ MainAreaFatherPage {
                     radius: 10;
                     color: String(preset["colors"]["mainAreaColor"]);
                     border.width: (isCurrent? 2:1);
-                    border.color: (isCurrent? Define.choseCyanColor:String(preset["colors"]["subGrey"]));
+                    /* 悬停与选中过渡: 只动边框色与整体缩放, 不改卡片宽高 */
+                    property color edgeColor: (isCurrent? Define.choseCyanColor:String(preset["colors"]["subGrey"]));
+                    border.color: edgeColor;
+                    Behavior on edgeColor {
+                        ColorAnimation { duration: Motion.base; easing.type: Motion.easeStandard; }
+                    }
+                    scale: (cardMouse.containsMouse? 1.02:1);
+                    Behavior on scale {
+                        NumberAnimation { duration: Motion.fast; easing.type: Motion.easeStandard; }
+                    }
                     MouseArea {
                         id: cardMouse;
                         anchors.fill: parent;
@@ -85,7 +94,9 @@ MainAreaFatherPage {
                         radius: themeCard.radius;
                         color: Define.hoverDarkColor;
                         opacity: (cardMouse.containsMouse? 0.3:0);
-                        Behavior on opacity { NumberAnimation { duration: 120; } }
+                        Behavior on opacity {
+                            NumberAnimation { duration: Motion.fast; easing.type: Motion.easeStandard; }
+                        }
                     }
                     Row {
                         anchors {left:parent.left; right:parent.right; verticalCenter:parent.verticalCenter;}
@@ -136,6 +147,9 @@ MainAreaFatherPage {
                                 font.pixelSize: 12;
                                 color: (themeCard.isCurrent? Define.choseCyanColor
                                                             :(cardMouse.containsMouse? Define.choseCyanColor:Define.btnIconColor));
+                                Behavior on color {
+                                    ColorAnimation { duration: Motion.fast; easing.type: Motion.easeStandard; }
+                                }
                             }
                         }
                     }

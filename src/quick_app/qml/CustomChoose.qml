@@ -44,6 +44,10 @@ Item {
                     text: optionItem.text;
                     font: optionItem.font;
                     color: ((optionItem.checked||optionItem.hovered)? Define.choseCyanColor:Define.textColor);
+                    /* 选中与悬停过渡: 只动文字颜色 */
+                    Behavior on color {
+                        ColorAnimation { duration: Motion.fast; easing.type: Motion.easeStandard; }
+                    }
                     verticalAlignment: Text.AlignVCenter;
                     leftPadding: optionItem.indicator.width+optionItem.spacing;
                 }
@@ -54,8 +58,13 @@ Item {
                     y: optionItem.height/2-height/2;
                     radius: width/2;
                     border.width: 1.2;
-                    border.color: (optionItem.checked? Define.choseCyanColor:Define.subGrey);
+                    /* 圆圈描边色走一个独立颜色属性, 用它承载过渡 */
+                    property color edgeColor: (optionItem.checked? Define.choseCyanColor:Define.subGrey);
+                    border.color: edgeColor;
                     color: Define.nocolor;
+                    Behavior on edgeColor {
+                        ColorAnimation { duration: Motion.fast; easing.type: Motion.easeStandard; }
+                    }
                     Rectangle {
                         anchors.centerIn: parent;
                         width: parent.width*0.5;

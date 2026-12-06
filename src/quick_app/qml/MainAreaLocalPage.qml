@@ -531,6 +531,10 @@ MainAreaFatherPage {
                         id: rowHover;
                     }
                     color: ((checkedRow||selectedRow)? Define.choseDarkColor:(hoveredRow? Define.hoverDarkColor:(index%2===1? Define.canvasColor:Define.mainAreaColor)));
+                    /* 悬停与选中过渡: 只动行底色, 不改行高与列宽 */
+                    Behavior on color {
+                        ColorAnimation { duration: Motion.fast; easing.type: Motion.easeStandard; }
+                    }
                     MouseArea {
                         id: boxClick;
                         anchors.fill: parent;
@@ -662,8 +666,13 @@ MainAreaFatherPage {
                                 Rectangle {
                                     anchors.fill: parent;
                                     radius: 10;
-                                    /* 批量操作时临时禁用暗色遮罩, 避免勾选时封面变暗 */
-                                    color: ((!mainListView.batchMode&&(box.playingRow||box.hoveredRow))? Qt.rgba(0,0,0,0.3):Define.nocolor);
+                                    /* 批量操作时临时禁用暗色遮罩, 避免勾选时封面变暗;
+                                     * 遮罩只用不透明度过渡, 底色固定 */
+                                    color: Qt.rgba(0,0,0,0.3);
+                                    opacity: ((!mainListView.batchMode&&(box.playingRow||box.hoveredRow))? 1:0);
+                                    Behavior on opacity {
+                                        NumberAnimation { duration: Motion.fast; easing.type: Motion.easeStandard; }
+                                    }
                                 }
                             }
                         }

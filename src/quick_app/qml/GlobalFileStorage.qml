@@ -133,6 +133,8 @@ Item {
         themeId: "",
         coverCacheTtlDays: 0,
         lyricsEnhanced: true,
+        /* 过渡动画开关: 默认关闭, 关闭时界面切换不加过渡 */
+        motionEnabled: false,
         lyricsFontSize: 0,
         lyricsTextColor: "",
         lyricsAnchorRatio: 0,
@@ -744,6 +746,8 @@ Item {
                        "themeId":(typeof us.themeId==="string"? us.themeId:""),
                        "coverCacheTtlDays":(typeof us.coverCacheTtlDays==="number"? us.coverCacheTtlDays:0),
                        "lyricsEnhanced":(us.lyricsEnhanced!==false),
+                       /* 过渡动画: 只有明确写成 true 才算打开 */
+                       "motionEnabled":(us.motionEnabled===true),
                        "lyricsFontSize":(typeof us.lyricsFontSize==="number"? us.lyricsFontSize:0),
                        /* 歌词当前行颜色: 空串表示跟随主题 */
                        "lyricsTextColor":(typeof us.lyricsTextColor==="string"? us.lyricsTextColor:""),
@@ -1437,6 +1441,7 @@ Item {
                  "themeId":(uiState.themeId===undefined? "":String(uiState.themeId)),
                  "coverCacheTtlDays":(typeof uiState.coverCacheTtlDays!=="number"? 0:uiState.coverCacheTtlDays),
                  "lyricsEnhanced":(uiState.lyricsEnhanced!==false),
+                 "motionEnabled":(uiState.motionEnabled===true),
                  "lyricsFontSize":(typeof uiState.lyricsFontSize!=="number"? 0:uiState.lyricsFontSize),
                  "lyricsTextColor":(typeof uiState.lyricsTextColor!=="string"? "":uiState.lyricsTextColor),
                  "lyricsAnchorRatio":(typeof uiState.lyricsAnchorRatio!=="number"? 0:uiState.lyricsAnchorRatio),
@@ -1567,6 +1572,16 @@ Item {
     function setLyricsEnhanced(on) {
         Assist.dlog("落盘","写入歌词增强开关: ",(on===true));
         uiState=_uiStateWith({"lyricsEnhanced":(on===true)});
+        return saveUIState();
+    }
+    /* 过渡动画开关: 默认关闭, 关闭时界面切换一律不加过渡 */
+    function motionEnabled() {
+        return (uiState.motionEnabled===true);
+    }
+    /* 写入过渡动画开关: 只改这一项, 其余界面状态保持不变; 切换后立即生效 */
+    function setMotionEnabled(on) {
+        Assist.dlog("落盘","写入过渡动画开关: ",(on===true));
+        uiState=_uiStateWith({"motionEnabled":(on===true)});
         return saveUIState();
     }
     /* 歌词页字号: 未设置或越界时取设计常量里的默认值 */
