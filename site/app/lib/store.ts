@@ -57,6 +57,10 @@ export interface AppState {
 
 const ROUTE_KEYS: RouteId[] = ["home", "likedlist", "recentlist", "settings", "theme"];
 
+/* 播放中进度落盘的间隔: 对齐桌面播放栏每 5 秒上报一次的做法;
+ * design.ts 由界面层维护, 该间隔只是 store 的内部持久化策略, 故以私有常量留在此处 */
+const PROGRESS_PERSIST_MS = 5000;
+
 function defaultUi(): UiState {
   return {
     sidebarSpread: true,
@@ -144,6 +148,7 @@ export class AppStore {
   private candidates: string[] = [];
   private candidateIndex = 0;
   private restoring = false;
+  private progressTimer: number | null = null;
   private loadingTimer: number | null = null;
   private toastTimer: number | null = null;
   private catalogTimer: number | null = null;
@@ -151,6 +156,7 @@ export class AppStore {
   constructor() {
     this.state = defaultState();
     if (typeof window !== "undefined") {
+      this.bindFlushHooks();
       this.hydrate();
     }
   }
@@ -253,7 +259,10 @@ export class AppStore {
     initAudio({
       onTime: (positionMs, durationMs) => {
         if (this.restoring) {
-          this.state.positionMs = positionMs;
+          /* 恢复流程只接受有效位置, 避免加载初期的 0 覆盖待恢复的断点 */
+          if (positionMs > 0) {
+            this.state.positionMs = positionMs;
+          }
           return;
         }
         /* 位置按一秒左右的粒度入状态, 界面平滑由播放栏与歌词页自行读音频位置 */
@@ -268,7 +277,7 @@ export class AppStore {
         };
         this.emit();
       },
-      onPlaying: (playing) => this.patch({ playing }),
+      onPlaying: (playing) => this.handlePlaying(playing),
       onEnded: () => this.handleEnded(),
       onError: () => this.handlePlayError()
     });
@@ -304,6 +313,68 @@ export class AppStore {
       lastVolume: this.state.lastVolume
     });
   }
+
+  /* 播放状态切换: 播放中启动定时落盘, 暂停或停下时清掉定时器并立即写一次 */
+  private handlePlaying(playing: boolean): void {
+    this.patch({ playing });
+    if (playing) {
+      this.startProgressPersist();
+      return;
+    }
+    this.stopProgressPersist();
+    /* 恢复流程中的暂停不是用户操作, 此时位置尚未回填, 不写盘 */
+    if (!this.restoring) {
+      this.persistNow();
+    }
+  }
+
+  private startProgressPersist(): void {
+    if (this.progressTimer !== null || typeof window === "undefined") {
+      return;
+    }
+    this.progressTimer = window.setInterval(() => this.progressTick(), PROGRESS_PERSIST_MS);
+  }
+
+  private stopProgressPersist(): void {
+    if (this.progressTimer === null) {
+      return;
+    }
+    window.clearInterval(this.progressTimer);
+    this.progressTimer = null;
+  }
+
+  private progressTick(): void {
+    /* 播放已停止时自清, 不让定时器空转 */
+    if (!this.state.playing) {
+      this.stopProgressPersist();
+      return;
+    }
+    if (this.restoring) {
+      return;
+    }
+    this.persistNow();
+  }
+
+  /* 页面隐藏或卸载时立即落盘: 只在 store 内注册, 组件层不参与 */
+  private bindFlushHooks(): void {
+    if (typeof window === "undefined") {
+      return;
+    }
+    window.addEventListener("pagehide", this.flushNow);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") {
+        this.flushNow();
+      }
+    });
+  }
+
+  private flushNow = (): void => {
+    /* 恢复流程中位置尚未回填, 写盘会把断点覆盖成 0 */
+    if (this.restoring) {
+      return;
+    }
+    this.persistNow();
+  };
 
   /* 条目: 在线条目按清单构造, 曲名与歌手只取清单值 */
   onlineEntryOfRow(row: OnlineRow): Entry | null {
@@ -801,6 +872,7 @@ export class AppStore {
 
   stop(): void {
     stopAudio();
+    this.stopProgressPersist();
     this.patch({ playing: false, positionMs: 0 });
     this.persistSoon();
   }
@@ -812,6 +884,8 @@ export class AppStore {
   private seekAndKeep(ms: number): void {
     seekAudio(ms);
     this.patch({ positionMs: ms });
+    /* 拖动后立刻关闭页面也要记住新位置, 节流写盘与播放中的定时落盘互补 */
+    this.persistSoon();
   }
 
   setVolume(volume: number): void {
@@ -919,6 +993,7 @@ export class AppStore {
     if (this.candidates.length > 0) {
       online.markMediaDead(this.candidates[this.candidateIndex]);
     }
+    this.stopProgressPersist();
     this.patch({ playing: false });
     this.showToast("播放失败: " + (entry?.songname ?? ""));
   }
@@ -955,7 +1030,10 @@ export class AppStore {
       return false;
     }
     const origin = this.state.page === "result" ? this.state.result?.origin ?? "home" : this.state.page;
-    const list = this.entriesFor(origin);
+    /* 设置页与主题页没有自己的曲目列表, 检索范围退到首页曲库;
+     * origin 仍记真实来源页, 结果页回跳不受影响 */
+    const scope: PageId = origin === "settings" || origin === "theme" ? "home" : origin;
+    const list = this.entriesFor(scope);
     const hits = searchItems(
       kw,
       list.map((one) => ({
@@ -1086,15 +1164,6 @@ export class AppStore {
       this.toastTimer = null;
       this.patch({ toast: null });
     }, 2000);
-  }
-
-  /* 歌词: 在线曲目按歌词名拉取, 本地曲目已不在 web 端范围内 */
-  async loadLyrics(entry: Entry | null): Promise<{ text: string; placeholder: boolean }> {
-    if (entry === null || entry.lyricsName === "") {
-      return { text: "", placeholder: false };
-    }
-    const text = await online.requestLyrics(entry.lyricsName, this.state.ui.lyricsEnhanced);
-    return { text, placeholder: false };
   }
 }
 
