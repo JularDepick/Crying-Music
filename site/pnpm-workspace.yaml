@@ -1,0 +1,4 @@
+# pnpm 12 起依赖构建脚本白名单写在 allowBuilds;
+# esbuild 的安装脚本只做平台二进制校验, 放行后 CI 上才不会因 IGNORED_BUILDS 失败
+allowBuilds:
+  esbuild: true
