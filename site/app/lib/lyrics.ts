@@ -168,7 +168,11 @@ export function lyricsTextUsable(text: string): boolean {
   if (t === "") {
     return false;
   }
-  if (/^\s*[<{[]/.test(t)) {
+  /* 只排除 HTML 与 JSON: 歌词本身以 [分:秒] 或 [ti:] 这类标签开头, 不能按 "[ 开头" 判废 */
+  if (/^\s*[<{]/.test(t)) {
+    return false;
+  }
+  if (/^\s*\[\s*[{"]/.test(t)) {
     return false;
   }
   if (/<html|<!doctype/i.test(t)) {

@@ -206,6 +206,7 @@ export function fetchHedged(urls: string[], opts: HedgeOptions): Promise<{ res: 
     let done = false;
     let next = 0;
     let failures = 0;
+    let winner: AbortController | null = null;
     const controllers: AbortController[] = [];
     const budgetTimer = window.setTimeout(() => finish(null), opts.budgetMs);
 
@@ -215,8 +216,11 @@ export function fetchHedged(urls: string[], opts: HedgeOptions): Promise<{ res: 
       }
       done = true;
       window.clearTimeout(budgetTimer);
+      /* 只中止落选的请求: 胜出的响应还要交给调用方读 body, 中止它会让 body 读取直接抛错 */
       for (const ac of controllers) {
-        ac.abort();
+        if (ac !== winner) {
+          ac.abort();
+        }
       }
       resolve(val);
     };
@@ -248,6 +252,7 @@ export function fetchHedged(urls: string[], opts: HedgeOptions): Promise<{ res: 
               throw new Error("reject");
             }
             window.clearTimeout(srcTimer);
+            winner = ac;
             finish({ res, url });
           })
           .catch(() => {
