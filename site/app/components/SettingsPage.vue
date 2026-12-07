@@ -1,0 +1,262 @@
+<script setup lang="ts">
+/* 设置: 歌词, 按键绑定, 关于与许可三组; 桌面端的播放策略与下载分组不适用于 web 端 */
+import { computed, onUnmounted, ref, watch } from "vue";
+import { useApp } from "@/composables/useApp";
+import { appInfo, authorInfo, design } from "@/lib/design";
+import { online } from "@/lib/online";
+import { fileSize2text } from "@/lib/format";
+import styles from "./list.module.css";
+import settings from "./settings.module.css";
+
+/* 歌词页字体候选: 空值表示跟随系统 */
+const FONT_OPTIONS = [
+  { label: "跟随系统", value: "" },
+  { label: "System UI", value: "system-ui, -apple-system, Segoe UI, sans-serif" },
+  { label: "Microsoft YaHei", value: '"Microsoft YaHei", "PingFang SC", sans-serif' },
+  { label: "PingFang SC", value: '"PingFang SC", "Microsoft YaHei", sans-serif' },
+  { label: "SimSun", value: '"SimSun", "Songti SC", serif' },
+  { label: "KaiTi", value: '"KaiTi", "Kaiti SC", serif' },
+  { label: "Arial", value: "Arial, Helvetica, sans-serif" },
+  { label: "Georgia", value: "Georgia, serif" }
+];
+
+/* 运行时依赖: 迁移到 Nuxt 后随包分发的是这一组 */
+const THIRD_PARTY = [
+  { name: "Nuxt", license: "MIT", url: "https://github.com/nuxt/nuxt" },
+  { name: "Vue", license: "MIT", url: "https://github.com/vuejs/core" },
+  { name: "Vue Router", license: "MIT", url: "https://github.com/vuejs/router" }
+];
+
+/* 歌词字号档位: 按设计常量的上下限与步长展开 */
+const FONT_SIZES = Array.from(
+  { length: Math.round((design.lyricsFontSizeMax - design.lyricsFontSizeMin) / design.lyricsFontSizeStep) + 1 },
+  (_, i) => design.lyricsFontSizeMin + i * design.lyricsFontSizeStep
+);
+const fontSizeOptions = FONT_SIZES.map((size) => ({ label: String(size), value: size }));
+
+const { state, store } = useApp();
+
+/* 状态版本号: store 每次变更都会换新的 state 对象, 读一次即建立依赖 */
+const bump = () => void state.value;
+
+const tab = computed(() => state.value.settingsTab);
+const scrollRef = ref<HTMLDivElement | null>(null);
+/* 正在录制的动作 id 与按下中的组合键预览 */
+const capturing = ref("");
+const preview = ref("");
+
+const onFontChange = (value: string) => {
+  store.setUi({ lyricsFont: value });
+};
+const onFontSizeChange = (value: number) => {
+  store.setLyricsFontSize(value);
+};
+const onEnhancedChange = (value: boolean) => {
+  store.setLyricsEnhanced(value);
+};
+
+/* 录制组合键: 录制态下全局捕获按键, 点到别处即取消录制, 不留下收不到键的录制态 */
+let unbindKeys: (() => void) | null = null;
+const onCaptureKey = (event: KeyboardEvent) => {
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.key === "Escape") {
+    capturing.value = "";
+    preview.value = "";
+    return;
+  }
+  const parts: string[] = [];
+  if (event.ctrlKey || event.metaKey) {
+    parts.push("Ctrl");
+  }
+  if (event.altKey) {
+    parts.push("Alt");
+  }
+  if (event.shiftKey) {
+    parts.push("Shift");
+  }
+  if (["Control", "Alt", "Shift", "Meta"].includes(event.key)) {
+    preview.value = parts.length > 0 ? parts.join("+") + "+" : "";
+    return;
+  }
+  let name = "";
+  if (event.code === "Space") {
+    name = "Space";
+  } else if (event.code.startsWith("Key")) {
+    name = event.code.slice(3);
+  } else if (event.code.startsWith("Digit")) {
+    name = event.code.slice(5);
+  } else if (/^F\d{1,2}$/.test(event.code)) {
+    name = event.code;
+  } else if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) {
+    name = event.key;
+  } else if (event.key.length === 1) {
+    name = event.key.toUpperCase();
+  }
+  if (name === "") {
+    preview.value = parts.length > 0 ? parts.join("+") + "+" : "";
+    return;
+  }
+  const sequence = [...parts, name].join("+");
+  if (!store.setShortcutKey(capturing.value, sequence)) {
+    store.showToast("该组合已被其它动作占用");
+  }
+  capturing.value = "";
+  preview.value = "";
+};
+const onCaptureDown = () => {
+  capturing.value = "";
+  preview.value = "";
+};
+
+/* 录制态变化时挂上与摘掉监听: 只挂一次, 避免重复注册 */
+watch(capturing, (value) => {
+  if (value === "") {
+    unbindKeys?.();
+    return;
+  }
+  if (unbindKeys !== null) {
+    return;
+  }
+  window.addEventListener("keydown", onCaptureKey, true);
+  document.addEventListener("pointerdown", onCaptureDown);
+  unbindKeys = () => {
+    window.removeEventListener("keydown", onCaptureKey, true);
+    document.removeEventListener("pointerdown", onCaptureDown);
+    unbindKeys = null;
+  };
+});
+
+onUnmounted(() => {
+  unbindKeys?.();
+});
+
+const startCapture = (id: string) => {
+  capturing.value = id;
+  preview.value = "";
+};
+/* 按键行: 录制中显示已按下的组合键, 否则显示当前绑定;
+ * 组合键与是否自定义都随状态版本号重算, 否则改键后显示不会刷新 */
+const keyRows = computed(() => {
+  bump();
+  return design.shortcutActions.map((action) => ({
+    id: action.id,
+    label: action.label,
+    text: capturing.value === action.id ? preview.value || "按下组合键" : store.shortcutKeyOf(action.id),
+    custom: store.shortcutIsCustom(action.id)
+  }));
+});
+
+/* 曲库与缓存规模: 随状态版本号重算 */
+const rowsCount = computed(() => {
+  bump();
+  return online.rows.length;
+});
+const rootCount = computed(() => {
+  bump();
+  return online.metaGroups.reduce((n, group) => n + group.roots.length, 0);
+});
+const coverStat = computed(() => {
+  bump();
+  return online.coverStats();
+});
+const lyricsStat = computed(() => {
+  bump();
+  return online.lyricsStats();
+});
+</script>
+
+<template>
+  <div :class="styles.page">
+    <div :class="styles.header">
+      <h1 :class="styles.title">设置</h1>
+      <div :class="styles.tabs">
+        <TabButton label="歌词" :selected="tab === 'lyrics'" @click="store.setSettingsTab('lyrics')" />
+        <TabButton label="按键绑定" :selected="tab === 'keys'" @click="store.setSettingsTab('keys')" />
+        <TabButton label="关于" :selected="tab === 'about'" @click="store.setSettingsTab('about')" />
+      </div>
+    </div>
+
+    <div :class="settings.body">
+      <div ref="scrollRef" :class="settings.scroller">
+        <div v-if="tab === 'lyrics'" :class="settings.section">
+          <span :class="settings.label">歌词增强</span>
+          <Switch :checked="state.ui.lyricsEnhanced" @change="onEnhancedChange" />
+          <p :class="settings.note">
+            开启后优先取增强歌词, 当前行按词级时间戳逐字着色; 取不到增强歌词时自动退回普通歌词, 只剩行级高亮.
+          </p>
+
+          <span :class="settings.label">歌词页字体</span>
+          <Select :options="FONT_OPTIONS" :value="state.ui.lyricsFont" @change="onFontChange" />
+          <p :class="settings.note">只作用于全屏歌词页, 与界面字体相互独立.</p>
+
+          <span :class="settings.label">歌词字号</span>
+          <Choose :value="state.ui.lyricsFontSize" :options="fontSizeOptions" @change="onFontSizeChange" />
+          <p :class="settings.note">歌词页内也可以用右键菜单随时调整字号, 当前行颜色与锚定位置.</p>
+        </div>
+
+        <div v-else-if="tab === 'keys'" :class="settings.section">
+          <span :class="settings.label">按键绑定</span>
+          <div v-for="row in keyRows" :key="row.id" :class="settings.keyRow">
+            <span :class="settings.keyLabel">{{ row.label }}</span>
+            <button
+              type="button"
+              :class="[settings.keyCombo, capturing === row.id || row.custom ? settings.keyComboOn : '']"
+              title="点击后按下新的组合键, Esc 取消"
+              @click="startCapture(row.id)"
+            >
+              {{ row.text }}
+            </button>
+            <PillButton :width="100" :disabled="!row.custom" @click="store.resetShortcutKey(row.id)">
+              恢复默认
+            </PillButton>
+          </div>
+          <p :class="settings.note">
+            输入框获得焦点或正在录制按键时, 全局快捷键不响应; 键位避开了浏览器保留组合.
+          </p>
+        </div>
+
+        <div v-else-if="tab === 'about'" :class="settings.section">
+          <span :class="settings.aboutName">{{ appInfo.name }}</span>
+          <span :class="settings.aboutMeta">版本 {{ appInfo.version }}</span>
+          <span :class="settings.aboutMeta">
+            作者
+            <a :class="settings.link" :href="authorInfo.url" target="_blank" rel="noreferrer">{{ authorInfo.name }}</a>
+          </span>
+          <p :class="settings.aboutDesc">
+            泣水音乐的网页版在线播放器: 曲库来自在线清单, 播放, 喜欢, 最近播放, 播放队列与歌词全部在浏览器本地完成,
+            不登录, 不上报, 只把偏好与缓存留在浏览器里.
+          </p>
+
+          <span :class="settings.label">本项目</span>
+          <p :class="settings.note">
+            源码与许可见 <a :class="settings.link" :href="appInfo.repo" target="_blank" rel="noreferrer">GitHub 仓库</a>;
+            许可全文与版权声明见仓库中的 <a :class="settings.link" :href="appInfo.repo + '/blob/main/LICENSE'" target="_blank" rel="noreferrer">LICENSE</a>与
+            <a :class="settings.link" :href="appInfo.repo + '/blob/main/COPYRIGHT'" target="_blank" rel="noreferrer">COPYRIGHT</a>.
+          </p>
+
+          <span :class="settings.label">运行时依赖</span>
+          <div :class="settings.depList">
+            <div v-for="one in THIRD_PARTY" :key="one.name" :class="settings.depRow">
+              <span :class="settings.depName">{{ one.name }}</span>
+              <span :class="settings.depLicense">{{ one.license }}</span>
+              <a :class="settings.link" :href="one.url" target="_blank" rel="noreferrer">{{ one.url }}</a>
+            </div>
+          </div>
+          <p :class="settings.note">依赖均为 MIT 许可, 全文见各自仓库, 本站不再随包分发许可文本.</p>
+
+          <span :class="settings.label">在线曲库与本地缓存</span>
+          <p :class="settings.note">
+            当前曲目 {{ rowsCount }} 首, 覆盖 {{ rootCount }} 个数据根;
+            封面缓存 {{ coverStat.count }} 张 / {{ fileSize2text(coverStat.bytes) }},
+            歌词缓存 {{ lyricsStat.count }} 份 / {{ fileSize2text(lyricsStat.bytes) }}.
+            缓存命中时直接复用, 超出预算按最久未用淘汰.
+          </p>
+
+          <div :class="settings.authorFoot">{{ appInfo.name }} · {{ authorInfo.name }}</div>
+        </div>
+      </div>
+      <ScrollBar :target-ref="scrollRef" :deps="[tab]" />
+    </div>
+  </div>
+</template>

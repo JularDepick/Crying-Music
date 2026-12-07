@@ -1,0 +1,321 @@
+<script setup lang="ts">
+/* 播放条: 主界面与歌词页各一份实例
+ * 左侧封面与曲名, 中间播放顺序与播控及进度, 右侧播放列表开关 */
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { useApp } from "@/composables/useApp";
+import { useCover } from "@/composables/useCover";
+import { useSubPanel } from "@/composables/useSub";
+import { audioPositionMs } from "@/lib/audio";
+import { int2mmss } from "@/lib/format";
+import type { PlayMode } from "@/lib/types";
+import styles from "./player.module.css";
+
+const props = defineProps<{
+  variant: "main" | "lyrics";
+  listVisible: boolean;
+  /* 歌词页播放条淡出时一并收起弹层, 不留可见状态 */
+  forceHidden?: boolean;
+}>();
+
+const emit = defineEmits<{
+  openLyrics: [];
+  toggleList: [];
+  interactionChange: [locked: boolean];
+}>();
+
+/* 播放顺序四态: 数值与 PlayMode 对应 */
+const MODES: { mode: PlayMode; label: string; icon: string }[] = [
+  { mode: 0, label: "随机播放", icon: "playerbar/randomsort" },
+  { mode: 1, label: "顺序播放", icon: "playerbar/listsort" },
+  { mode: 2, label: "单曲循环", icon: "playerbar/cycleone" },
+  { mode: 3, label: "列表循环", icon: "playerbar/cyclelist" }
+];
+const MODE_ICONS = ["playerbar/randomsort", "playerbar/listsort", "playerbar/cycleone", "playerbar/cyclelist"];
+
+const { state, store } = useApp();
+/* 读一次 state 建立依赖: store.currentEntry() 读的是普通字段, 不进响应式 */
+const entry = computed(() => {
+  state.value.currentKey;
+  return store.currentEntry();
+});
+const coverSrc = useCover(entry);
+const modeOpen = ref(false);
+const volumeOpen = ref(false);
+const moreOpen = ref(false);
+const dragValue = ref<number | null>(null);
+const overflow = ref(0);
+const tick = ref(0);
+const titleWrapRef = ref<HTMLDivElement | null>(null);
+const titleRef = ref<HTMLSpanElement | null>(null);
+const modeBtnRef = ref<HTMLElement | null>(null);
+const modePanelRef = ref<HTMLElement | null>(null);
+const volBtnRef = ref<HTMLElement | null>(null);
+const volPanelRef = ref<HTMLElement | null>(null);
+const moreBtnRef = ref<HTMLElement | null>(null);
+const morePanelRef = ref<HTMLElement | null>(null);
+
+useSubPanel(modeOpen, () => {
+  modeOpen.value = false;
+}, [modeBtnRef, modePanelRef]);
+useSubPanel(volumeOpen, () => {
+  volumeOpen.value = false;
+}, [volBtnRef, volPanelRef]);
+useSubPanel(moreOpen, () => {
+  moreOpen.value = false;
+}, [moreBtnRef, morePanelRef]);
+
+/* 歌词页淡出播放条时把弹层一并收起, 不留可见状态 */
+watch(
+  () => props.forceHidden,
+  () => {
+    if (props.forceHidden === true) {
+      modeOpen.value = false;
+      volumeOpen.value = false;
+      moreOpen.value = false;
+      dragValue.value = null;
+    }
+  }
+);
+
+const anyOpen = computed(() => modeOpen.value || volumeOpen.value || moreOpen.value);
+watch(anyOpen, (open) => {
+  emit("interactionChange", open);
+});
+onMounted(() => {
+  emit("interactionChange", anyOpen.value);
+});
+
+const song = computed(() => entry.value?.songname ?? "曲名");
+const singer = computed(() => entry.value?.singer ?? "歌手");
+const title = computed(() => (entry.value === null ? "曲名 - 歌手" : song.value + " - " + singer.value));
+const liked = computed(() => entry.value !== null && state.value.liked.includes(entry.value.key));
+
+/* 曲名超出视口宽度时按溢出量轮播 */
+const measure = () => {
+  const wrap = titleWrapRef.value;
+  const inner = titleRef.value;
+  if (wrap === null || inner === null) {
+    overflow.value = 0;
+    return;
+  }
+  overflow.value = Math.max(0, inner.scrollWidth - wrap.clientWidth);
+};
+
+onMounted(measure);
+watch(title, measure, { flush: "post" });
+
+const titleStyle = computed<Record<string, string> | undefined>(() => {
+  if (overflow.value <= 0) {
+    return undefined;
+  }
+  return {
+    "--marquee-shift": -overflow.value + "px",
+    "--marquee-duration": Math.max(3600, overflow.value * 30 * 4) + "ms"
+  };
+});
+
+/* 播放中自行按 250 毫秒推进进度条, 不依赖状态枢纽的粗粒度位置 */
+let timer: number | null = null;
+const stopTick = () => {
+  if (timer !== null) {
+    window.clearInterval(timer);
+    timer = null;
+  }
+};
+const startTick = () => {
+  stopTick();
+  timer = window.setInterval(() => {
+    tick.value += 1;
+  }, 250);
+};
+
+watch(
+  () => state.value.playing,
+  (playing) => {
+    if (playing) {
+      startTick();
+    } else {
+      stopTick();
+    }
+  },
+  { immediate: true }
+);
+onUnmounted(stopTick);
+
+const playing = computed(() => state.value.playing);
+const durationSec = computed(() => Math.max(0, Math.floor(state.value.durationMs / 1000)));
+const liveMs = computed(() => {
+  /* 读 tick 建立响应依赖 */
+  const ticked = tick.value;
+  void ticked;
+  return state.value.playing ? audioPositionMs() : state.value.positionMs;
+});
+const shownSec = computed(() => (dragValue.value !== null ? dragValue.value : Math.floor(liveMs.value / 1000)));
+const modeIcon = computed(() => MODE_ICONS[state.value.playMode] ?? MODE_ICONS[1]);
+const gapA = computed(() => (state.value.ui.sidebarSpread ? 30 : 40));
+
+const onLike = () => {
+  if (entry.value !== null) {
+    store.toggleLiked(entry.value.key);
+  }
+};
+
+const onMode = (mode: PlayMode) => {
+  store.setPlayMode(mode);
+  modeOpen.value = false;
+};
+
+const onMoreLyrics = () => {
+  moreOpen.value = false;
+  emit("openLyrics");
+};
+
+const onMoreClear = () => {
+  moreOpen.value = false;
+  store.clearQueue();
+};
+
+const onVolumeInput = (value: number) => {
+  store.setVolume(value);
+};
+
+const onProgressInput = (value: number) => {
+  dragValue.value = value;
+};
+
+const onProgressCommit = (value: number) => {
+  dragValue.value = null;
+  store.seek(value * 1000);
+  if (!state.value.playing) {
+    store.togglePlay();
+  }
+};
+</script>
+
+<template>
+  <div :class="styles.bar" :data-variant="variant" data-playerbar>
+    <div :class="styles.left">
+      <div :class="styles.coverWrap">
+        <img :class="styles.coverImg" :src="coverSrc" alt="封面" />
+        <button
+          type="button"
+          :class="styles.coverOverlay"
+          :title="variant === 'lyrics' ? '退出歌词页' : '打开歌词页'"
+          @click="emit('openLyrics')"
+        >
+          <Icon
+            :name="variant === 'lyrics' ? 'playerbar/lyricsclose' : 'playerbar/lyricsopen'"
+            :size="26"
+            color="#fff"
+          />
+        </button>
+      </div>
+      <div :class="styles.info">
+        <div :class="styles.titleRow">
+          <div :class="styles.titleViewport" ref="titleWrapRef" :title="overflow > 0 ? title : undefined">
+            <span
+              ref="titleRef"
+              :class="[styles.titleInner, overflow > 0 && styles.titleScrolling]"
+              :style="titleStyle"
+              v-text="title"
+            />
+          </div>
+        </div>
+        <div :class="styles.actions">
+          <IconButton
+            :name="liked ? 'function/liked' : 'function/like'"
+            :size="20"
+            :disabled="entry === null"
+            :color="
+              entry === null
+                ? 'var(--forbd-dark-color)'
+                : liked
+                  ? 'var(--btn-icon-red)'
+                  : 'var(--btn-icon-color)'
+            "
+            title="喜欢"
+            @click="onLike"
+          />
+          <div :class="styles.popWrap" ref="moreBtnRef">
+            <IconButton name="function/more" :size="20" title="更多" @click="moreOpen = !moreOpen" />
+            <div v-if="moreOpen" :class="styles.morePanel" ref="morePanelRef">
+              <button type="button" :class="styles.moreItem" @click="onMoreLyrics">歌词页</button>
+              <button type="button" :class="styles.moreItem" @click="onMoreClear">清空列表</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div :class="styles.center">
+      <div :class="styles.rowA" :style="{ gap: gapA + 'px' }">
+        <div :class="styles.popWrap" ref="modeBtnRef">
+          <IconButton :name="modeIcon" :size="20" title="播放顺序" @click="modeOpen = !modeOpen" />
+          <div v-if="modeOpen" :class="styles.modePanel" ref="modePanelRef">
+            <button
+              v-for="one in MODES"
+              :key="one.mode"
+              type="button"
+              :class="styles.modeItem"
+              @click="onMode(one.mode)"
+            >
+              <Icon :name="one.icon" :size="20" />{{ one.label }}
+            </button>
+          </div>
+        </div>
+        <IconButton name="playerbar/lastone" :size="20" title="上一曲" @click="store.playPrev()" />
+        <button
+          type="button"
+          :class="styles.playBtn"
+          :title="playing ? '暂停' : '播放'"
+          @click="store.togglePlay()"
+        >
+          <Icon :name="playing ? 'playerbar/pause' : 'playerbar/play'" :size="20" />
+        </button>
+        <IconButton name="playerbar/nextone" :size="20" title="下一曲" @click="store.playNext(false)" />
+        <div :class="styles.popWrap" ref="volBtnRef">
+          <IconButton
+            :name="state.volume === 0 ? 'playerbar/soundless' : 'playerbar/sound'"
+            :size="20"
+            title="音量"
+            @click="volumeOpen = !volumeOpen"
+          />
+          <div v-if="volumeOpen" :class="styles.volumePanel" ref="volPanelRef">
+            <span>{{ state.volume }}%</span>
+            <Slider :value="state.volume" :max="100" vertical aria-label="音量" @input="onVolumeInput" />
+            <IconButton
+              :name="state.volume === 0 ? 'playerbar/soundless.sub' : 'playerbar/sound.sub'"
+              :size="20"
+              title="静音"
+              @click="store.toggleMute()"
+            />
+          </div>
+        </div>
+      </div>
+
+      <div :class="styles.rowB">
+        <span>{{ int2mmss(shownSec) }}</span>
+        <div :class="styles.progressSlider">
+          <Slider
+            :value="shownSec"
+            :max="durationSec"
+            aria-label="播放进度"
+            @input="onProgressInput"
+            @commit="onProgressCommit"
+          />
+        </div>
+        <span>{{ int2mmss(durationSec) }}</span>
+      </div>
+    </div>
+
+    <div :class="styles.right">
+      <IconButton
+        name="playerbar/playerlist"
+        :size="20"
+        title="播放列表"
+        :color="listVisible ? 'var(--btn-hover-color)' : undefined"
+        @click="emit('toggleList')"
+      />
+    </div>
+  </div>
+</template>
