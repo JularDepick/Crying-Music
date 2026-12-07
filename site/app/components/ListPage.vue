@@ -1,34 +1,65 @@
 <script setup lang="ts">
 /* 我的喜欢与最近播放: 数据源与批量动作不同, 其余结构一致, 合并为一份实现 */
-import { computed } from "vue";
+import { computed, onUnmounted, shallowRef } from "vue";
 import { useApp } from "@/composables/useApp";
+import type { SortState } from "@/lib/store";
 import type { PageId } from "@/lib/types";
 import styles from "./list.module.css";
 
 const props = defineProps<{ kind: "liked" | "recent" }>();
 
-const { state, store } = useApp();
-
-/* 状态版本号: store 每次变更都会换新的 state 对象, 读一次即建立依赖 */
-const bump = () => void state.value;
+const { store } = useApp();
 
 /* 列表标识与数据页在旧实现里取值相同, 这里保留两个名字以便逐行对照 */
 const listId = computed(() => (props.kind === "liked" ? "likedlist" : "recentlist"));
 const page = computed<PageId>(() => (props.kind === "liked" ? "likedlist" : "recentlist"));
+
+/* 列表依赖: 持久列表, 勾选集合与批量开关;
+ * 直接订阅 store 取切片, 播放进度变化不会重建整份列表 */
+const EMPTY_SORT: SortState = { key: "", asc: true, step: -1 };
+
+const pickDeps = () => {
+  const one = store.getSnapshot();
+  const id = listId.value;
+  return {
+    liked: one.liked,
+    recent: one.recent,
+    checked: one.checked,
+    batch: one.batch[id] === true,
+    sort: one.sort[id] ?? EMPTY_SORT
+  };
+};
+
+const deps = shallowRef(pickDeps());
+
+const sync = () => {
+  const next = pickDeps();
+  const now = deps.value;
+  if (
+    now.liked !== next.liked ||
+    now.recent !== next.recent ||
+    now.checked !== next.checked ||
+    now.batch !== next.batch ||
+    now.sort !== next.sort
+  ) {
+    deps.value = next;
+  }
+};
+
+const stopStore = store.subscribe(sync);
+onUnmounted(stopStore);
+
 const entries = computed(() => {
-  bump();
+  deps.value;
   return store.entriesFor(page.value);
 });
-const batch = computed(() => {
-  bump();
-  return store.batchOf(listId.value);
-});
+const batch = computed(() => deps.value.batch);
 const allChecked = computed(() => {
-  bump();
+  deps.value;
   return store.isAllChecked(entries.value);
 });
 const checked = computed(() => {
-  bump();
+  deps.value;
   return store.checkedEntries(entries.value);
 });
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /* 播放条: 主界面与歌词页各一份实例
  * 左侧封面与曲名, 中间播放顺序与播控及进度, 右侧播放列表开关 */
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import { useApp } from "@/composables/useApp";
 import { useCover } from "@/composables/useCover";
 import { useSubPanel } from "@/composables/useSub";
@@ -38,7 +38,9 @@ const entry = computed(() => {
   state.value.currentKey;
   return store.currentEntry();
 });
-const coverSrc = useCover(entry);
+/* 播放条常驻视口: 传观察元素走可视优先级, 切页清扫不会撤掉它的排队请求 */
+const coverRef = shallowRef<Element | null>(null);
+const coverSrc = useCover(entry, coverRef);
 const modeOpen = ref(false);
 const volumeOpen = ref(false);
 const moreOpen = ref(false);
@@ -196,7 +198,7 @@ const onProgressCommit = (value: number) => {
   <div :class="styles.bar" :data-variant="variant" data-playerbar>
     <div :class="styles.left">
       <div :class="styles.coverWrap">
-        <img :class="styles.coverImg" :src="coverSrc" alt="封面" />
+        <img ref="coverRef" :class="styles.coverImg" :src="coverSrc" alt="封面" />
         <button
           type="button"
           :class="styles.coverOverlay"
@@ -240,7 +242,14 @@ const onProgressCommit = (value: number) => {
             <IconButton name="function/more" :size="20" title="更多" @click="moreOpen = !moreOpen" />
             <div v-if="moreOpen" :class="styles.morePanel" ref="morePanelRef">
               <button type="button" :class="styles.moreItem" @click="onMoreLyrics">歌词页</button>
-              <button type="button" :class="styles.moreItem" @click="onMoreClear">清空列表</button>
+              <!-- 清空队列是破坏性操作, 与播放列表面板头部同口径走就地二次确认 -->
+              <ConfirmButton
+                :class="styles.moreConfirm"
+                label="清空列表"
+                confirm-label="确认清空"
+                :width="104"
+                @confirm="onMoreClear"
+              />
             </div>
           </div>
         </div>
@@ -248,7 +257,8 @@ const onProgressCommit = (value: number) => {
     </div>
 
     <div :class="styles.center">
-      <div :class="styles.rowA" :style="{ gap: gapA + 'px' }">
+      <!-- 按钮间距走内联变量, 窄窗口断点可在样式表里直接覆盖 -->
+      <div :class="styles.rowA" :style="{ '--row-gap-a': gapA + 'px' }">
         <div :class="styles.popWrap" ref="modeBtnRef">
           <IconButton :name="modeIcon" :size="20" title="播放顺序" @click="modeOpen = !modeOpen" />
           <div v-if="modeOpen" :class="styles.modePanel" ref="modePanelRef">

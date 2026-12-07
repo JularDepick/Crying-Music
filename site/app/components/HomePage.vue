@@ -1,37 +1,102 @@
 <script setup lang="ts">
 /* 首页推荐: 在线曲库封面网格, 四档排序, 播放全部与刷新, 两枚悬浮按钮 */
-import { computed, defineComponent, h, onMounted, onUnmounted, ref, type PropType } from "vue";
+import {
+  computed,
+  defineComponent,
+  h,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  onUnmounted,
+  ref,
+  shallowRef,
+  watch,
+  type PropType
+} from "vue";
 import { useApp } from "@/composables/useApp";
 import { useCover } from "@/composables/useCover";
 import { online } from "@/lib/online";
 import { design } from "@/lib/design";
+import type { SortState } from "@/lib/store";
 import type { Entry } from "@/lib/types";
 import Icon from "./Icon.vue";
 import PlayingBars from "./PlayingBars.vue";
 import styles from "./list.module.css";
 
-const { state, store } = useApp();
+const { store } = useApp();
 
-/* 状态版本号: store 每次变更都会换新的 state 对象, 读一次即建立依赖 */
-const bump = () => void state.value;
+/* 首页列表依赖: 曲库行, 排序档位, 首页列表排序与勾选喜欢;
+ * 直接订阅 store 取切片, 播放进度与封面到货都不会让 entries 重算 */
+const EMPTY_SORT: SortState = { key: "", asc: true, step: -1 };
+
+const homeDeps = shallowRef({
+  rows: online.rows,
+  step: store.getSnapshot().homeSort,
+  list: store.getSnapshot().sort.home ?? EMPTY_SORT,
+  liked: store.getSnapshot().liked,
+  checked: store.getSnapshot().checked
+});
+
+/* 播放切片: 当前曲目与播放态, 供卡片高亮与定位按钮 */
+const playback = shallowRef({ key: store.getSnapshot().currentKey, playing: store.getSnapshot().playing });
+
+/* 定位切片: 搜索结果回跳写入的定位请求, 由本页消费后清空;
+ * 与播放切片分开, 播放进度变化不会牵动定位 */
+const locate = shallowRef(store.getSnapshot().locate);
+
+/* 选中切片: 本页列表记下的选中条目, 供卡片渲染命中高亮 */
+const pickedKey = shallowRef(store.getSnapshot().selected["home"] ?? "");
+
+/* 曲库加载切片: 刷新中与加载结果, 供刷新按钮与空态提示 */
+const catalog = shallowRef({ fetching: online.fetching, loadState: online.loadState });
+
+const sync = () => {
+  const one = store.getSnapshot();
+  const deps = homeDeps.value;
+  const list = one.sort.home ?? EMPTY_SORT;
+  if (
+    deps.rows !== online.rows ||
+    deps.step !== one.homeSort ||
+    deps.list !== list ||
+    deps.liked !== one.liked ||
+    deps.checked !== one.checked
+  ) {
+    homeDeps.value = { rows: online.rows, step: one.homeSort, list, liked: one.liked, checked: one.checked };
+  }
+  const play = playback.value;
+  if (play.key !== one.currentKey || play.playing !== one.playing) {
+    playback.value = { key: one.currentKey, playing: one.playing };
+  }
+  if (locate.value !== one.locate) {
+    locate.value = one.locate;
+  }
+  const selectedKey = one.selected["home"] ?? "";
+  if (pickedKey.value !== selectedKey) {
+    pickedKey.value = selectedKey;
+  }
+  const load = catalog.value;
+  if (load.fetching !== online.fetching || load.loadState !== online.loadState) {
+    catalog.value = { fetching: online.fetching, loadState: online.loadState };
+  }
+};
+
+const stopStore = store.subscribe(sync);
+const stopOnline = online.subscribe(sync);
 
 const entries = computed(() => {
-  bump();
+  homeDeps.value;
   return store.entriesFor("home");
 });
-const step = computed(() => state.value.homeSort);
+const step = computed(() => homeDeps.value.step);
 const label = computed(() => (step.value === 1 || step.value === 2 ? "歌名" : "歌手"));
 const up = computed(() => step.value === 1 || step.value === 3);
-const fetching = computed(() => {
-  bump();
-  return online.fetching;
-});
+const fetching = computed(() => catalog.value.fetching);
+const failed = computed(() => catalog.value.loadState === 3);
 const tip = computed(() => {
-  bump();
-  if (online.loadState === 3) {
+  if (failed.value) {
     return "在线曲库加载失败, 点击重试";
   }
-  return online.loadState === 2 ? "在线曲库暂无曲目" : "正在加载在线曲库...";
+  return catalog.value.loadState === 2 ? "在线曲库暂无曲目" : "正在加载在线曲库...";
 });
 
 const scrollRef = ref<HTMLDivElement | null>(null);
@@ -61,16 +126,20 @@ onMounted(() => {
   observer.observe(el);
   observer.observe(inner);
 });
+onBeforeUnmount(() => {
+  /* 切页时撤销上一页仍在排队的封面请求, 避免队列继续排空;
+   * 放在 beforeUnmount: unmounted 在 post 队列里, 那时新页已挂载并入队 */
+  online.releaseIdleCovers();
+});
 onUnmounted(() => {
   observer?.disconnect();
   observer = null;
+  stopStore();
+  stopOnline();
 });
 
 /* 当前播放所在行: 用于判断是否滚出视口以及定位跳转 */
-const playingIndex = computed(() => {
-  bump();
-  return entries.value.findIndex((one) => one.key === state.value.currentKey);
-});
+const playingIndex = computed(() => entries.value.findIndex((one) => one.key === playback.value.key));
 const rowPitch = design.homeCardWidth + 54;
 const rowTop = computed(() =>
   playingIndex.value >= 0 ? Math.floor(playingIndex.value / columns.value) * rowPitch : -1
@@ -80,6 +149,42 @@ const playingOutOfView = computed(
     playingIndex.value >= 0 &&
     (rowTop.value + rowPitch <= scrollTop.value || rowTop.value >= scrollTop.value + viewHeight.value)
 );
+
+/* 消费定位请求: 按下标换算出卡片所在行与列, 把网格滚到该卡片居中并清空;
+ * 行乘以行距, 列乘以卡片宽度加间距, 均以卡片中心对准视口中心;
+ * 找不到目标条目时同样清空, 避免残留到下一次刷新 */
+const consumeLocate = () => {
+  const target = locate.value;
+  if (target === null || target.listId !== "home") {
+    return;
+  }
+  const index = entries.value.findIndex((one) => one.key === target.key);
+  const el = scrollRef.value;
+  if (el !== null && index >= 0) {
+    /* 列数来自 ResizeObserver 实测, 退回 1 时至少保证行换算可用 */
+    const perRow = Math.max(1, columns.value);
+    const colPitch = design.homeCardWidth + design.homeCardSpacing;
+    const row = Math.floor(index / perRow);
+    const col = index % perRow;
+    /* 网格内层相对滚动区的起点偏移, 列方向通常不溢出, 溢出时同样居中 */
+    const originX = innerRef.value?.offsetLeft ?? 0;
+    const originY = innerRef.value?.offsetTop ?? 0;
+    el.scrollTo({
+      top: Math.max(0, originY + row * rowPitch + rowPitch / 2 - el.clientHeight / 2),
+      left: Math.max(0, originX + col * colPitch + design.homeCardWidth / 2 - el.clientWidth / 2),
+      behavior: "smooth"
+    });
+  }
+  store.clearLocate();
+};
+
+/* 只在定位请求变化时滚动网格, 普通单击卡片不滚动; 等渲染完成再换算行高 */
+watch(locate, consumeLocate, { flush: "post" });
+
+/* 定位请求可能在首页挂载前就已写入, 初始值不触发 watch, 挂载后主动消费一次 */
+onMounted(() => {
+  void nextTick(consumeLocate);
+});
 
 const onScroll = (event: Event) => {
   scrollTop.value = (event.currentTarget as HTMLDivElement).scrollTop;
@@ -91,7 +196,7 @@ const refresh = () => {
   store.refreshCatalog();
 };
 const onEmptyClick = () => {
-  if (online.loadState === 3) {
+  if (failed.value) {
     store.refreshCatalog();
   }
 };
@@ -103,17 +208,28 @@ const jumpToTop = () => {
 };
 
 /* 卡片: 单条推荐, 封面, 播放遮罩与播放中的曲名歌手;
- * 每张卡要各自取封面, 故用渲染函数承载, 状态与 store 复用页面级的实例 */
+ * 每张卡要各自取封面, 故用渲染函数承载;
+ * 播放态由页面级切片经 props 传入, 卡片自身不再读整个 state */
 const Card = defineComponent({
   name: "HomeCard",
   props: {
     entry: { type: Object as PropType<Entry>, required: true },
-    entries: { type: Array as PropType<Entry[]>, required: true }
+    entries: { type: Array as PropType<Entry[]>, required: true },
+    activeKey: { type: String, required: true },
+    playing: { type: Boolean, required: true },
+    /* 选中标记: 搜索结果回跳定位到的卡片, 复用现有遮罩类做高亮 */
+    picked: { type: Boolean, required: true }
   },
   setup(props) {
-    const cover = useCover(() => props.entry);
-    const playingRow = computed(() => state.value.currentKey === props.entry.key);
-    const title = computed(() => (playingRow.value && state.value.playing ? "暂停" : "播放"));
+    /* 观察元素由渲染函数挂到卡片根节点, 进入可视才请求封面;
+     * 回调身份保持稳定, 否则每次重渲染都会先解绑再绑定 */
+    const host = shallowRef<Element | null>(null);
+    const bindHost = (el: unknown) => {
+      host.value = el instanceof Element ? el : null;
+    };
+    const cover = useCover(() => props.entry, host);
+    const playingRow = computed(() => props.activeKey === props.entry.key);
+    const title = computed(() => (playingRow.value && props.playing ? "暂停" : "播放"));
     const onPlay = () => {
       if (playingRow.value) {
         store.togglePlay();
@@ -122,30 +238,40 @@ const Card = defineComponent({
       store.playRow(props.entry, props.entries);
     };
     return () =>
-      h("div", { class: [styles.card, playingRow.value ? styles.cardPlaying : ""] }, [
-        h("div", { class: styles.cardCover }, [
-          h("img", { class: styles.cardImg, src: cover.value, alt: "", loading: "lazy", decoding: "async" }),
-          h("span", { class: [styles.cardMask, playingRow.value ? styles.cardMaskOn : ""] }),
-          h("button", { type: "button", class: styles.cardPlay, title: title.value, onClick: onPlay }, [
-            h(Icon, {
-              name: playingRow.value && state.value.playing ? "playerbar/pause" : "playerbar/play",
-              size: 54,
-              color: "#fff"
-            })
+      h(
+        "div",
+        {
+          ref: bindHost,
+          class: [styles.card, playingRow.value ? styles.cardPlaying : ""]
+        },
+        [
+          h("div", { class: styles.cardCover }, [
+            h("img", { class: styles.cardImg, src: cover.value, alt: "", loading: "lazy", decoding: "async" }),
+            /* 选中的卡片沿用悬停与播放的遮罩类, 不新增样式文件 */
+            h("span", {
+              class: [styles.cardMask, playingRow.value || props.picked ? styles.cardMaskOn : ""]
+            }),
+            h("button", { type: "button", class: styles.cardPlay, title: title.value, onClick: onPlay }, [
+              h(Icon, {
+                name: playingRow.value && props.playing ? "playerbar/pause" : "playerbar/play",
+                size: 54,
+                color: "#fff"
+              })
+            ]),
+            h("span", { class: styles.cardBars }, [h(PlayingBars, { active: props.playing, size: 54 })])
           ]),
-          h("span", { class: styles.cardBars }, [h(PlayingBars, { active: state.value.playing, size: 54 })])
-        ]),
-        h(
-          "span",
-          { class: [styles.cardName, playingRow.value ? styles.cardPlayingText : ""], title: props.entry.songname },
-          props.entry.songname
-        ),
-        h(
-          "span",
-          { class: [styles.cardSinger, playingRow.value ? styles.cardPlayingText : ""], title: props.entry.singer },
-          props.entry.singer
-        )
-      ]);
+          h(
+            "span",
+            { class: [styles.cardName, playingRow.value ? styles.cardPlayingText : ""], title: props.entry.songname },
+            props.entry.songname
+          ),
+          h(
+            "span",
+            { class: [styles.cardSinger, playingRow.value ? styles.cardPlayingText : ""], title: props.entry.singer },
+            props.entry.singer
+          )
+        ]
+      );
   }
 });
 </script>
@@ -171,12 +297,20 @@ const Card = defineComponent({
     <div :class="styles.gridHost">
       <div ref="scrollRef" :class="styles.grid" @scroll="onScroll">
         <div ref="innerRef" :class="styles.gridInner">
-          <Card v-for="entry in entries" :key="entry.key" :entry="entry" :entries="entries" />
+          <Card
+            v-for="entry in entries"
+            :key="entry.key"
+            :entry="entry"
+            :entries="entries"
+            :active-key="playback.key"
+            :playing="playback.playing"
+            :picked="pickedKey === entry.key"
+          />
         </div>
       </div>
       <div
         v-if="entries.length === 0"
-        :class="[styles.emptyTip, online.loadState === 3 && styles.emptyTipClickable]"
+        :class="[styles.emptyTip, failed && styles.emptyTipClickable]"
         @click="onEmptyClick"
       >
         {{ tip }}

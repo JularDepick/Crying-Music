@@ -5,6 +5,8 @@
   grid-row: 3;
   position: relative;
   height: 80px;
+  /* 两侧预留宽度: 中部控件据此限宽并居中, 窄窗口断点会收窄 */
+  --side-reserve: 272px;
   border-radius: var(--radius-surface);
   background: var(--main-area-color);
   z-index: 20;
@@ -128,7 +130,8 @@
   flex-direction: column;
   align-items: center;
   width: max-content;
-  max-width: calc(100% - 480px);
+  /* 两侧各留一份预留宽度, 不再写死 480, 避免窄窗口下中部压到左右两侧 */
+  max-width: calc(100% - 2 * var(--side-reserve));
 }
 
 .rowA {
@@ -136,6 +139,8 @@
   height: 30px;
   display: flex;
   align-items: center;
+  /* 默认间距由内联变量给出, 断点内用 gap 直接覆盖 */
+  gap: var(--row-gap-a, 40px);
 }
 
 .rowB {
@@ -146,6 +151,8 @@
   gap: 10px;
   font-size: 13px;
   color: var(--text-color);
+  /* 占满中部宽度: 中部被限宽时由进度条收缩, 不让整行溢出 */
+  width: 100%;
 }
 
 .playBtn {
@@ -277,6 +284,18 @@
 }
 
 .moreItem:hover {
+  background: var(--hover-dark-color);
+}
+
+/* 更多弹层里的清空确认: 尺寸与配色贴近菜单项
+ * 宽度由组件的 width 传入 104, 即弹层 110 减去两侧 1 的边框与 2 的内边距
+ * 这里只覆盖圆角与底色, 确认态的红色文字与边框沿用公共按钮样式 */
+.morePanel .moreConfirm {
+  border-radius: 4px;
+  background: transparent;
+}
+
+.morePanel .moreConfirm:hover:not(:disabled) {
   background: var(--hover-dark-color);
 }
 
@@ -481,5 +500,92 @@
   }
   100% {
     transform: scaleY(0.15);
+  }
+}
+
+/* 窄窗口断点: 收窄左右两块并缩短进度条, 让中部控件不压到曲名与列表按钮
+ * 880 是应用允许的最小宽度, 三档按视口宽度切分 */
+@media (max-width: 1080px) {
+  .bar {
+    --side-reserve: 222px;
+  }
+
+  .left {
+    left: 10px;
+  }
+
+  .titleViewport {
+    max-width: 130px;
+  }
+
+  .rowA {
+    gap: 24px;
+  }
+
+  .rowB {
+    gap: 8px;
+    font-size: 12px;
+  }
+
+  .progressSlider {
+    width: 24vw;
+    max-width: 300px;
+    min-width: 140px;
+  }
+
+  .right {
+    right: 20px;
+  }
+}
+
+@media (max-width: 980px) {
+  .bar {
+    --side-reserve: 202px;
+  }
+
+  .titleViewport {
+    max-width: 110px;
+  }
+
+  .rowA {
+    gap: 20px;
+  }
+
+  .progressSlider {
+    width: 22vw;
+    max-width: 260px;
+    min-width: 130px;
+  }
+}
+
+@media (max-width: 900px) {
+  .bar {
+    --side-reserve: 192px;
+  }
+
+  .left {
+    left: 8px;
+  }
+
+  .titleViewport {
+    max-width: 100px;
+  }
+
+  .rowA {
+    gap: 16px;
+  }
+
+  .rowB {
+    gap: 6px;
+  }
+
+  .progressSlider {
+    width: 20vw;
+    max-width: 220px;
+    min-width: 120px;
+  }
+
+  .right {
+    right: 16px;
   }
 }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /* 列表行: 勾选, 封面, 曲名与歌手, 喜欢与跳转, 时长
  * 行的单击与双击由行自身消化, 定位请求交给宿主 */
-import { computed } from "vue";
+import { computed, onUnmounted, shallowRef } from "vue";
 import { useApp } from "@/composables/useApp";
 import { useCover } from "@/composables/useCover";
 import { int2mmss } from "@/lib/format";
@@ -20,20 +20,58 @@ const props = defineProps<{
 
 const emit = defineEmits<{ locate: [entry: Entry] }>();
 
-const { state, store } = useApp();
-const cover = useCover(() => props.entry);
-const batch = computed(() => {
-  /* 读一次 state 建立依赖: store 的查询方法读普通字段, 不进响应式 */
-  state.value.batch;
-  return store.batchOf(props.listId);
+const { store } = useApp();
+
+/* 封面元素: 进入可视才请求, 离开可视撤销排队中的请求 */
+const coverRef = shallowRef<Element | null>(null);
+const cover = useCover(() => props.entry, coverRef);
+
+/* 行状态切片: 直接订阅 store 取本行关心的字段,
+ * 播放进度这类高频 patch 不会让本行重算 */
+interface RowSlice {
+  playing: boolean;
+  playingRow: boolean;
+  liked: boolean;
+  checked: boolean;
+  selected: boolean;
+  batch: boolean;
+}
+
+const pickRow = (): RowSlice => {
+  const one = store.getSnapshot();
+  return {
+    playing: one.playing,
+    playingRow: one.currentKey === props.entry.key,
+    liked: one.liked.includes(props.entry.key),
+    checked: one.checked.includes(props.entry.key),
+    selected: store.selectionOf(props.listId) === props.entry.key,
+    batch: store.batchOf(props.listId)
+  };
+};
+
+const row = shallowRef<RowSlice>(pickRow());
+const stopRow = store.subscribe(() => {
+  const next = pickRow();
+  const prev = row.value;
+  if (
+    next.playing !== prev.playing ||
+    next.playingRow !== prev.playingRow ||
+    next.liked !== prev.liked ||
+    next.checked !== prev.checked ||
+    next.selected !== prev.selected ||
+    next.batch !== prev.batch
+  ) {
+    row.value = next;
+  }
 });
-const checked = computed(() => state.value.checked.includes(props.entry.key));
-const selected = computed(() => {
-  state.value.selected;
-  return store.selectionOf(props.listId) === props.entry.key;
-});
-const playingRow = computed(() => state.value.currentKey === props.entry.key);
-const liked = computed(() => state.value.liked.includes(props.entry.key));
+onUnmounted(stopRow);
+
+const batch = computed(() => row.value.batch);
+const checked = computed(() => row.value.checked);
+const selected = computed(() => row.value.selected);
+const playingRow = computed(() => row.value.playingRow);
+const liked = computed(() => row.value.liked);
+const playing = computed(() => row.value.playing);
 
 /* 命中关键字着色: 大小写不敏感, 只标记第一处 */
 const splitHighlight = (text: string, keyword?: string): { text: string; mark: boolean }[] => {
@@ -118,9 +156,10 @@ const coverDoubleClick = (event: MouseEvent) => {
       </button>
 
       <button
+        ref="coverRef"
         type="button"
         :class="styles.cover"
-        :title="playingRow ? (state.playing ? '暂停' : '播放') : '播放这一行'"
+        :title="playingRow ? (playing ? '暂停' : '播放') : '播放这一行'"
         @click="coverClick"
         @dblclick="coverDoubleClick"
       >
@@ -128,13 +167,13 @@ const coverDoubleClick = (event: MouseEvent) => {
         <span :class="[styles.coverMask, !batch && (playingRow || selected) && styles.coverMaskOn]" />
         <span v-if="!batch" :class="styles.coverIcon">
           <Icon
-            :name="playingRow && state.playing ? 'playerbar/pause' : 'playerbar/play'"
+            :name="playingRow && playing ? 'playerbar/pause' : 'playerbar/play'"
             :size="17"
             color="var(--btn-hover-color)"
           />
         </span>
         <span v-if="!batch && playingRow" :class="styles.coverBars">
-          <PlayingBars :active="state.playing" :size="17" />
+          <PlayingBars :active="playing" :size="17" />
         </span>
       </button>
 

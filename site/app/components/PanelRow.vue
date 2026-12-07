@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /* 播放列表的一行: 封面即播放按钮, 文本区单击选中, 双击播放 */
-import { computed } from "vue";
+import { computed, shallowRef } from "vue";
 import { useCover } from "@/composables/useCover";
 import type { Entry } from "@/lib/types";
 import styles from "./player.module.css";
@@ -16,7 +16,9 @@ const props = defineProps<{
 
 const emit = defineEmits<{ select: []; play: []; remove: [] }>();
 
-const cover = useCover(() => props.entry);
+/* 面板行会被其它组件的解绑清扫牵连: 传封面元素, 只有真正在视口内才请求 */
+const coverRef = shallowRef<Element | null>(null);
+const cover = useCover(() => props.entry, coverRef);
 const isPlaying = computed(() => props.entry.key === props.playingKey);
 </script>
 
@@ -29,7 +31,7 @@ const isPlaying = computed(() => props.entry.key === props.playingKey);
     ]"
   >
     <button type="button" :class="styles.panelCoverBtn" title="播放这一行" @click="emit('play')">
-      <img :class="styles.panelCover" :src="cover" alt="" loading="lazy" decoding="async" />
+      <img ref="coverRef" :class="styles.panelCover" :src="cover" alt="" loading="lazy" decoding="async" />
     </button>
     <div :class="[styles.panelText, isPlaying && styles.panelPlaying]">
       <span :title="entry.songname">{{ entry.songname }}</span>
