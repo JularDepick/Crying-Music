@@ -1,5 +1,6 @@
 /* 在线曲库: 元信息候选源, 分组解析, 对冲拉取, 来源健康度, 封面与歌词缓存;
- * 浏览器侧用 fetch 与 Cache Storage 承载缓存 */
+ * 浏览器侧用 fetch 与 Cache Storage 承载缓存;
+ * 封面请求按优先级排队, 可视区先取, 离开可视区或切页时可撤销排队请求 */
 
 import { design } from "./design";
 import type { MetaGroup, OnlineRow, OnlineSpec } from "./types";
@@ -15,12 +16,15 @@ export const META_URLS = [
 const META_CACHE_KEY = "cm.online.meta";
 const MANIFEST_CACHE_KEY = "cm.online.manifest";
 const COVER_INDEX_KEY = "cm.online.coverIndex";
+const COVER_TTL_KEY = "cm.online.coverTtlDays";
 const LYRICS_INDEX_KEY = "cm.online.lyricsIndex";
 const LYRICS_BUDGET_BYTES = 4 * 1024 * 1024;
 const LYRICS_MAX_ENTRIES = 400;
 const SOURCE_COOLDOWN_MS = 45 * 1000;
 const MISS_COOLDOWN_MS = 30 * 1000;
 const MISS_LIMIT = 3;
+/* 增强歌词探测失败后的重试间隔: 只压住短时间内的重复探测, 不是永久放弃 */
+const ELRC_PROBE_COOLDOWN_MS = 60 * 1000;
 
 interface Src {
   b: string;
@@ -33,10 +37,36 @@ export interface CoverMeta {
   ttl: number;
 }
 
+/* 一份歌词一条索引记录: offsetMs 是手动对齐的偏移, tiers 记录各档正文的字节数 */
 export interface LyricsMeta {
   offsetMs: number;
   bytes: number;
   at: number;
+  tiers?: Record<string, number>;
+}
+
+/* 歌词档位: 与 useLyrics 的 variant 后缀口径一致 */
+export type LyricsTier = "lrc" | "elrc";
+
+/* 封面排队优先级: 可视区优先于背景预取 */
+export type CoverPriority = "visible" | "idle";
+
+/* 排队中的封面请求: grant 发放并发名额, deny 表示请求被撤销 */
+interface CoverWaiter {
+  name: string;
+  priority: CoverPriority;
+  grant: () => void;
+  deny: () => void;
+}
+
+/* 缓存占用: 索引给出的条数与字节, 加上浏览器配额与已用量, 取不到时为 null */
+export interface CacheUsage {
+  coverCount: number;
+  coverBytes: number;
+  lyricsCount: number;
+  lyricsBytes: number;
+  quota: number | null;
+  usage: number | null;
 }
 
 function folderOf(value: unknown): string {
@@ -313,7 +343,9 @@ export class OnlineLibrary {
   private lyricsPending = new Map<string, Promise<string>>();
   private rootDown = new Map<string, { until: number; hits: number }>();
   private coverActive = 0;
-  private coverWaiters: (() => void)[] = [];
+  private coverQueue: CoverWaiter[] = [];
+  private coverTtlDays = design.coverCacheTtlDefaultDays;
+  private elrcProbeMiss = new Map<string, number>();
   private notifyScheduled = false;
   private liveOrigins = new Set<string>();
   private retryTimer: number | null = null;
@@ -343,6 +375,7 @@ export class OnlineLibrary {
   }
 
   loadIndexes(): void {
+    this.coverTtlDays = this.readCoverTtlDays();
     const coverRaw = readJson(lsGet(COVER_INDEX_KEY)) as Record<string, CoverMeta> | null;
     if (coverRaw !== null && typeof coverRaw === "object") {
       for (const [name, one] of Object.entries(coverRaw)) {
@@ -351,14 +384,44 @@ export class OnlineLibrary {
         }
       }
     }
-    const lyricsRaw = readJson(lsGet(LYRICS_INDEX_KEY)) as Record<string, LyricsMeta> | null;
+    const lyricsRaw = readJson(lsGet(LYRICS_INDEX_KEY)) as Record<string, unknown> | null;
+    let legacy = false;
+    let changed = false;
     if (lyricsRaw !== null && typeof lyricsRaw === "object") {
-      for (const [name, one] of Object.entries(lyricsRaw)) {
-        if (one && typeof one === "object") {
-          this.lyricsIndex.set(name, { offsetMs: Number(one.offsetMs) || 0, bytes: Number(one.bytes) || 0, at: Number(one.at) || 0 });
-          this.lyricsBytes += Number(one.bytes) || 0;
+      for (const [rawName, raw] of Object.entries(lyricsRaw)) {
+        if (raw === null || typeof raw !== "object") {
+          continue;
         }
+        const one = raw as Record<string, unknown>;
+        /* 旧索引按档位拆键且不记档位: 键归一到正文名, 只保留偏移 */
+        const name = this.lyricsIndexKeyOf(rawName);
+        if (name === "") {
+          continue;
+        }
+        if (rawName !== name || one.tiers === undefined) {
+          changed = true;
+        }
+        const tiers = this.readTiers(one.tiers);
+        if (Object.keys(tiers).length === 0 && (Number(one.bytes) || 0) > 0) {
+          legacy = true;
+        }
+        const prev = this.lyricsIndex.get(name);
+        const offsetMs = this.clampLyricsOffset(Number(one.offsetMs) || 0);
+        const merged = { ...(prev?.tiers ?? {}), ...tiers };
+        const at = Math.max(prev?.at ?? 0, Number(one.at) || 0);
+        const offset = offsetMs !== 0 ? offsetMs : prev?.offsetMs ?? 0;
+        if (offset === 0 && Object.keys(merged).length === 0) {
+          continue;
+        }
+        this.lyricsIndex.set(name, { offsetMs: offset, bytes: this.sumTiers(merged), at, tiers: merged });
       }
+    }
+    this.recountLyricsBytes();
+    if (changed) {
+      this.saveLyricsIndex();
+    }
+    if (legacy) {
+      void this.pruneLegacyLyricsCache();
     }
   }
 
@@ -706,58 +769,157 @@ export class OnlineLibrary {
     return meta.at + meta.ttl < Date.now();
   }
 
-  async requestCover(name: string, force = false): Promise<string> {
+  /* 封面缓存生命周期: 写入那一刻取当前档位, 改档位不影响已经缓存的封面 */
+  getCoverTtlDays(): number {
+    return this.coverTtlDays;
+  }
+
+  setCoverTtlDays(days: number): number {
+    const one = Math.round(Number(days));
+    this.coverTtlDays = design.coverCacheTtlDayOptions.includes(one) ? one : design.coverCacheTtlDefaultDays;
+    lsSet(COVER_TTL_KEY, String(this.coverTtlDays));
+    this.notify();
+    return this.coverTtlDays;
+  }
+
+  private readCoverTtlDays(): number {
+    const one = Math.round(Number(lsGet(COVER_TTL_KEY)));
+    return design.coverCacheTtlDayOptions.includes(one) ? one : design.coverCacheTtlDefaultDays;
+  }
+
+  /* 封面: 命中缓存直接给地址, 未命中按优先级排队, 同一名称只排一次 */
+  requestCover(name: string, force = false): Promise<string> {
+    return this.enqueueCover(name, force, "idle");
+  }
+
+  /* 可视区封面: 与 requestCover 共用去重与缓存, 排队时插到背景请求之前 */
+  requestCoverVisible(name: string, force = false): Promise<string> {
+    return this.enqueueCover(name, force, "visible");
+  }
+
+  /* 撤销某个名称仍在排队的封面请求: 已在拉取的请求不受影响, 返回是否撤到 */
+  releaseCover(name: string): boolean {
+    const index = this.coverQueue.findIndex((one) => one.name === name);
+    if (index < 0) {
+      return false;
+    }
+    const [one] = this.coverQueue.splice(index, 1);
+    one.deny();
+    return true;
+  }
+
+  /* 批量撤销仍在排队的背景请求: 切页或清缓存时调用, 返回撤销条数 */
+  releaseIdleCovers(): number {
+    let count = 0;
+    for (let i = this.coverQueue.length - 1; i >= 0; i -= 1) {
+      if (this.coverQueue[i].priority !== "idle") {
+        continue;
+      }
+      const [one] = this.coverQueue.splice(i, 1);
+      one.deny();
+      count += 1;
+    }
+    return count;
+  }
+
+  /* 队列概况: 供设置页与调试查看 */
+  coverQueueStats(): { active: number; queued: number; visibleQueued: number } {
+    let visibleQueued = 0;
+    for (const one of this.coverQueue) {
+      if (one.priority === "visible") {
+        visibleQueued += 1;
+      }
+    }
+    return { active: this.coverActive, queued: this.coverQueue.length, visibleQueued };
+  }
+
+  private enqueueCover(name: string, force: boolean, priority: CoverPriority): Promise<string> {
     if (name === "") {
-      return "";
+      return Promise.resolve("");
     }
     const known = this.coverUrls.get(name);
-    if (known && !force) {
-      return known;
+    if (known !== undefined && !force) {
+      return Promise.resolve(known);
     }
     const pending = this.coverPending.get(name);
-    if (pending) {
+    if (pending !== undefined) {
+      /* 已排队时只提升优先级, 在途请求无法改档 */
+      this.promoteCover(name);
       return pending;
     }
     const miss = this.coverMiss.get(name);
-    if (miss && (miss.until > Date.now() || miss.fails >= MISS_LIMIT)) {
-      return "";
+    if (miss !== undefined && (miss.until > Date.now() || miss.fails >= MISS_LIMIT)) {
+      return Promise.resolve("");
     }
-    const task = this.limitedCover(name, force).finally(() => {
+    const task = this.limitedCover(name, force, priority).finally(() => {
       this.coverPending.delete(name);
     });
     this.coverPending.set(name, task);
     return task;
   }
 
-  /* 封面并发上限: 整页卡片与列表行会同时请求, 超过上限的排队等待 */
-  private async limitedCover(name: string, force: boolean): Promise<string> {
-    await this.acquireCover();
-    try {
-      return await this.loadCover(name, force);
-    } finally {
-      this.releaseCover();
+  private promoteCover(name: string): void {
+    for (const one of this.coverQueue) {
+      if (one.name === name) {
+        one.priority = "visible";
+      }
     }
   }
 
-  private acquireCover(): Promise<void> {
-    if (this.coverActive < 6) {
+  /* 封面并发上限: 整页卡片与列表行会同时请求, 超过上限的按优先级排队 */
+  private async limitedCover(name: string, force: boolean, priority: CoverPriority): Promise<string> {
+    const granted = await this.acquireCover(name, priority);
+    if (!granted) {
+      /* 排队期间被撤销: 交给调用方回退默认图标 */
+      return "";
+    }
+    try {
+      return await this.loadCover(name, force);
+    } finally {
+      this.releaseCoverSlot();
+    }
+  }
+
+  private acquireCover(name: string, priority: CoverPriority): Promise<boolean> {
+    if (this.coverActive < design.coverConcurrency) {
       this.coverActive += 1;
-      return Promise.resolve();
+      return Promise.resolve(true);
     }
     return new Promise((resolve) => {
-      this.coverWaiters.push(() => {
-        this.coverActive += 1;
-        resolve();
+      this.coverQueue.push({
+        name,
+        priority,
+        grant: () => {
+          this.coverActive += 1;
+          resolve(true);
+        },
+        deny: () => resolve(false)
       });
     });
   }
 
-  private releaseCover(): void {
+  private releaseCoverSlot(): void {
     this.coverActive = Math.max(0, this.coverActive - 1);
-    const next = this.coverWaiters.shift();
+    const next = this.takeCoverWaiter();
     if (next !== undefined) {
-      next();
+      next.grant();
     }
+  }
+
+  /* 可视区优先: 先取最高优先级的第一个, 同档按先来后到 */
+  private takeCoverWaiter(): CoverWaiter | undefined {
+    let index = -1;
+    for (let i = 0; i < this.coverQueue.length; i += 1) {
+      if (this.coverQueue[i].priority === "visible") {
+        index = i;
+        break;
+      }
+    }
+    if (index < 0) {
+      index = 0;
+    }
+    const [one] = this.coverQueue.splice(index, 1);
+    return one;
   }
 
   private async loadCover(name: string, force: boolean): Promise<string> {
@@ -789,7 +951,7 @@ export class OnlineLibrary {
     if (blob.size === 0) {
       return "";
     }
-    const ttl = design.coverCacheTtlDefaultDays * 24 * 3600 * 1000;
+    const ttl = this.coverTtlDays * 24 * 3600 * 1000;
     this.coverIndex.set(name, { bytes: blob.size, at: Date.now(), ttl });
     this.saveCoverIndex();
     await this.writeCoverBlob(name, blob);
@@ -850,9 +1012,41 @@ export class OnlineLibrary {
     return { count, bytes };
   }
 
+  /* 缓存占用: 索引给出条数与字节, 浏览器配额取 navigator.storage.estimate, 取不到时为 null */
+  async cacheUsage(): Promise<CacheUsage> {
+    const covers = this.coverStats();
+    const lyrics = this.lyricsStats();
+    let quota: number | null = null;
+    let usage: number | null = null;
+    try {
+      if (typeof navigator !== "undefined" && navigator.storage !== undefined && typeof navigator.storage.estimate === "function") {
+        const one = await navigator.storage.estimate();
+        quota = typeof one.quota === "number" ? one.quota : null;
+        usage = typeof one.usage === "number" ? one.usage : null;
+      }
+    } catch {
+      /* 浏览器不支持或被隐私模式拒绝时按未知处理, 不影响索引统计 */
+      quota = null;
+      usage = null;
+    }
+    return {
+      coverCount: covers.count,
+      coverBytes: covers.bytes,
+      lyricsCount: lyrics.count,
+      lyricsBytes: lyrics.bytes,
+      quota,
+      usage
+    };
+  }
+
   async clearCovers(): Promise<void> {
-    this.coverIndex.clear();
+    /* 排队中的背景请求一并撤销, 避免清理后立刻又被排满; 在途请求无法中止 */
+    this.releaseIdleCovers();
+    for (const url of this.coverUrls.values()) {
+      URL.revokeObjectURL(url);
+    }
     this.coverUrls.clear();
+    this.coverIndex.clear();
     this.coverMiss.clear();
     this.saveCoverIndex();
     const cache = await this.cacheOpen("covers");
@@ -866,26 +1060,55 @@ export class OnlineLibrary {
     this.notify();
   }
 
+  /* 歌词缓存条数按正文计, 只有偏移的记录不算缓存 */
   lyricsStats(): { count: number; bytes: number } {
-    return { count: this.lyricsIndex.size, bytes: this.lyricsBytes };
+    return { count: this.lyricsBodyCount(), bytes: this.lyricsBytes };
   }
 
+  /* 偏移按正文索引名存: 入参可以是带档位后缀的缓存键, 两档共用同一份偏移 */
   lyricsOffsetMs(name: string): number {
-    return this.lyricsIndex.get(name)?.offsetMs ?? 0;
+    const key = this.lyricsIndexKeyOf(name);
+    return key === "" ? 0 : this.lyricsIndex.get(key)?.offsetMs ?? 0;
   }
 
   setLyricsOffsetMs(name: string, ms: number): void {
-    const one = this.lyricsIndex.get(name);
-    const clamped = Math.max(-5000, Math.min(5000, Math.round(ms)));
-    this.lyricsIndex.set(name, { offsetMs: clamped, bytes: one?.bytes ?? 0, at: Date.now() });
+    const key = this.lyricsIndexKeyOf(name);
+    if (key === "") {
+      return;
+    }
+    const one = this.lyricsIndex.get(key);
+    const clamped = this.clampLyricsOffset(ms);
+    if (clamped === 0) {
+      /* 零偏移不保留记录: 有正文时只把偏移归零, 没有正文时整条删除 */
+      if (one === undefined) {
+        return;
+      }
+      if (one.bytes > 0) {
+        this.lyricsIndex.set(key, { ...one, offsetMs: 0 });
+      } else {
+        this.lyricsIndex.delete(key);
+      }
+    } else {
+      this.lyricsIndex.set(key, { offsetMs: clamped, bytes: one?.bytes ?? 0, at: one?.at ?? Date.now(), tiers: one?.tiers ?? {} });
+    }
+    this.recountLyricsBytes();
     this.saveLyricsIndex();
     this.notify();
   }
 
   async clearLyrics(): Promise<void> {
     this.lyricsText.clear();
-    this.lyricsIndex.clear();
-    this.lyricsBytes = 0;
+    this.lyricsMiss.clear();
+    this.elrcProbeMiss.clear();
+    /* 只删正文, 手动对齐的歌词偏移保留在索引里 */
+    for (const [name, one] of Array.from(this.lyricsIndex.entries())) {
+      if (one.offsetMs !== 0) {
+        this.lyricsIndex.set(name, { offsetMs: one.offsetMs, bytes: 0, at: one.at, tiers: {} });
+      } else {
+        this.lyricsIndex.delete(name);
+      }
+    }
+    this.recountLyricsBytes();
     this.saveLyricsIndex();
     const cache = await this.cacheOpen("lyrics");
     if (cache !== null) {
@@ -896,75 +1119,65 @@ export class OnlineLibrary {
     this.notify();
   }
 
-  /* 歌词: 增强档先取 elrc, 全部源失败退回 lrc, 缓存名仍按 elrc 落盘 */
+  /* 歌词: 缓存键按档位分离; 增强档先取 elrc, 取不到退回 lrc 并按 lrc 键落盘 */
   async requestLyrics(lyricsName: string, enhanced: boolean): Promise<string> {
     if (lyricsName === "") {
       return "";
     }
-    const cached = this.lyricsText.get(lyricsName);
+    const key = this.lyricsCacheKey(lyricsName, enhanced ? "elrc" : "lrc");
+    const cached = this.lyricsText.get(key);
     if (cached !== undefined) {
       return cached;
     }
-    const pending = this.lyricsPending.get(lyricsName);
-    if (pending) {
+    const pending = this.lyricsPending.get(key);
+    if (pending !== undefined) {
       return pending;
     }
-    const miss = this.lyricsMiss.get(lyricsName);
-    if (miss && (miss.until > Date.now() || miss.fails >= MISS_LIMIT)) {
+    const miss = this.lyricsMiss.get(key);
+    if (miss !== undefined && (miss.until > Date.now() || miss.fails >= MISS_LIMIT)) {
       return "";
     }
     const task = this.loadLyrics(lyricsName, enhanced).finally(() => {
-      this.lyricsPending.delete(lyricsName);
+      this.lyricsPending.delete(key);
     });
-    this.lyricsPending.set(lyricsName, task);
+    this.lyricsPending.set(key, task);
     return task;
   }
 
   private async loadLyrics(lyricsName: string, enhanced: boolean): Promise<string> {
-    const stored = await this.readLyricsCache(lyricsName);
-    if (stored !== "") {
-      this.lyricsText.set(lyricsName, stored);
-      return stored;
+    const tier: LyricsTier = enhanced ? "elrc" : "lrc";
+    const cached = await this.cachedLyrics(lyricsName, tier);
+    if (cached !== "") {
+      return cached;
     }
     const base = this.baseLyricsName(lyricsName);
-    const tiers: { src: Src[]; ext: string }[] = [];
-    if (enhanced && this.spec.elrcSrc.length > 0) {
-      tiers.push({ src: this.spec.elrcSrc, ext: this.spec.elrcExt });
+    if (base === "") {
+      return "";
+    }
+    /* 增强档先探测 elrc: 失败不落盘, 只压一小段冷却, 之后再开增强仍会重试 */
+    if (tier === "elrc" && this.spec.elrcSrc.length > 0 && !this.elrcProbeCooling(this.lyricsCacheKey(lyricsName, "elrc"))) {
+      const text = await this.fetchLyricsTier(this.spec.elrcSrc, base);
+      if (text !== "") {
+        await this.storeLyrics(lyricsName, "elrc", text);
+        return text;
+      }
+      this.elrcProbeMiss.set(this.lyricsCacheKey(lyricsName, "elrc"), Date.now() + ELRC_PROBE_COOLDOWN_MS);
+    }
+    /* 增强档取不到 elrc 时按 lrc 的键落盘, 下次开增强仍会重新探测 elrc */
+    const plain = await this.cachedLyrics(lyricsName, "lrc");
+    if (plain !== "") {
+      return plain;
     }
     if (this.spec.lrcSrc.length > 0) {
-      tiers.push({ src: this.spec.lrcSrc, ext: this.spec.lrcExt });
-    }
-    for (const tier of tiers) {
-      const urls = this.urlsOf(tier.src, base);
-      const got = await fetchHedged(this.rank(urls), {
-        hedgeMs: design.onlineLyricsHedgeMs,
-        sourceTimeoutMs: design.onlineSourceTimeoutMs,
-        budgetMs: 4000,
-        accept: (res) => {
-          const ct = (res.headers.get("content-type") ?? "").toLowerCase();
-          return !ct.includes("html");
-        }
-      });
-      if (got === null) {
-        continue;
+      const text = await this.fetchLyricsTier(this.spec.lrcSrc, base);
+      if (text !== "") {
+        await this.storeLyrics(lyricsName, "lrc", text);
+        return text;
       }
-      const text = await got.res.text();
-      if (!lyricsTextUsable(text)) {
-        this.markFail(got.url);
-        continue;
-      }
-      this.markOk(got.url);
-      this.lyricsText.set(lyricsName, text);
-      this.lyricsIndex.set(lyricsName, { ...(this.lyricsIndex.get(lyricsName) ?? { offsetMs: 0 }), bytes: text.length, at: Date.now() });
-      this.lyricsBytes += text.length;
-      this.saveLyricsIndex();
-      await this.writeLyricsCache(lyricsName, text);
-      await this.trimLyrics();
-      this.notify();
-      return text;
     }
-    const one = this.lyricsMiss.get(lyricsName) ?? { fails: 0, until: 0 };
-    this.lyricsMiss.set(lyricsName, { fails: one.fails + 1, until: Date.now() + MISS_COOLDOWN_MS });
+    const key = this.lyricsCacheKey(lyricsName, tier);
+    const one = this.lyricsMiss.get(key) ?? { fails: 0, until: 0 };
+    this.lyricsMiss.set(key, { fails: one.fails + 1, until: Date.now() + MISS_COOLDOWN_MS });
     return "";
   }
 
@@ -975,6 +1188,165 @@ export class OnlineLibrary {
       }
     }
     return this.mainNameOf(lyricsName, this.spec.lrcExt);
+  }
+
+  /* 歌词缓存键: 正文与 Cache Storage 都按档位分开, 与 useLyrics 的 variant 同口径 */
+  private lyricsCacheKey(lyricsName: string, tier: LyricsTier): string {
+    const name = this.lyricsIndexKeyOf(lyricsName);
+    return (name === "" ? lyricsName : name) + "#" + tier;
+  }
+
+  /* 索引键: 去掉档位后缀并归一到普通档歌词名, 一份歌词只有一条记录 */
+  private lyricsIndexKeyOf(name: string): string {
+    let s = String(name ?? "").trim();
+    for (const suffix of ["#elrc", "#lrc"]) {
+      if (s.endsWith(suffix)) {
+        s = s.substring(0, s.length - suffix.length);
+        break;
+      }
+    }
+    if (s === "") {
+      return "";
+    }
+    const main = this.baseLyricsName(s);
+    return main === "" ? "" : main + this.spec.lrcExt;
+  }
+
+  private clampLyricsOffset(ms: number): number {
+    const one = Math.round(Number(ms));
+    if (!Number.isFinite(one)) {
+      return 0;
+    }
+    return Math.max(-design.lyricsOffsetMaxMs, Math.min(design.lyricsOffsetMaxMs, one));
+  }
+
+  /* 读盘索引里的各档字节: 只认 lrc 与 elrc 两个键 */
+  private readTiers(value: unknown): Record<string, number> {
+    const res: Record<string, number> = {};
+    if (value === null || typeof value !== "object") {
+      return res;
+    }
+    for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+      const one = Number(raw);
+      if ((key === "lrc" || key === "elrc") && Number.isFinite(one) && one > 0) {
+        res[key] = one;
+      }
+    }
+    return res;
+  }
+
+  private sumTiers(tiers: Record<string, number>): number {
+    let sum = 0;
+    for (const one of Object.values(tiers)) {
+      sum += one;
+    }
+    return sum;
+  }
+
+  /* 索引里的正文条数: 只有偏移的记录不算缓存 */
+  private lyricsBodyCount(): number {
+    let count = 0;
+    for (const one of this.lyricsIndex.values()) {
+      if (one.bytes > 0) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  private recountLyricsBytes(): void {
+    let sum = 0;
+    for (const one of this.lyricsIndex.values()) {
+      sum += one.bytes;
+    }
+    this.lyricsBytes = sum;
+  }
+
+  /* 写索引: 同一份歌词按档位记字节, 总字节由各档相加, 偏移沿用原值 */
+  private indexLyrics(lyricsName: string, tier: LyricsTier, bytes: number): void {
+    const name = this.lyricsIndexKeyOf(lyricsName);
+    if (name === "") {
+      return;
+    }
+    const one = this.lyricsIndex.get(name);
+    const tiers: Record<string, number> = { ...(one?.tiers ?? {}), [tier]: bytes };
+    this.lyricsIndex.set(name, { offsetMs: one?.offsetMs ?? 0, bytes: this.sumTiers(tiers), at: Date.now(), tiers });
+    this.recountLyricsBytes();
+    this.saveLyricsIndex();
+  }
+
+  /* 先看内存再看 Cache Storage, 命中时把字节补回索引 */
+  private async cachedLyrics(lyricsName: string, tier: LyricsTier): Promise<string> {
+    const key = this.lyricsCacheKey(lyricsName, tier);
+    const known = this.lyricsText.get(key);
+    if (known !== undefined) {
+      return known;
+    }
+    const stored = await this.readLyricsCache(key);
+    if (stored === "") {
+      return "";
+    }
+    this.lyricsText.set(key, stored);
+    this.indexLyrics(lyricsName, tier, stored.length);
+    return stored;
+  }
+
+  private async storeLyrics(lyricsName: string, tier: LyricsTier, text: string): Promise<void> {
+    const key = this.lyricsCacheKey(lyricsName, tier);
+    this.lyricsText.set(key, text);
+    this.indexLyrics(lyricsName, tier, text.length);
+    await this.writeLyricsCache(key, text);
+    await this.trimLyrics();
+    this.notify();
+  }
+
+  private elrcProbeCooling(key: string): boolean {
+    const until = this.elrcProbeMiss.get(key);
+    if (until === undefined) {
+      return false;
+    }
+    if (until <= Date.now()) {
+      this.elrcProbeMiss.delete(key);
+      return false;
+    }
+    return true;
+  }
+
+  /* 单个档位的歌词拉取: 全部候选源都失败或内容不可用时返回空串 */
+  private async fetchLyricsTier(sources: Src[], base: string): Promise<string> {
+    const urls = this.urlsOf(sources, base);
+    const got = await fetchHedged(this.rank(urls), {
+      hedgeMs: design.onlineLyricsHedgeMs,
+      sourceTimeoutMs: design.onlineSourceTimeoutMs,
+      budgetMs: 4000,
+      accept: (res) => {
+        const ct = (res.headers.get("content-type") ?? "").toLowerCase();
+        return !ct.includes("html");
+      }
+    });
+    if (got === null) {
+      return "";
+    }
+    const text = await got.res.text();
+    if (!lyricsTextUsable(text)) {
+      this.markFail(got.url);
+      return "";
+    }
+    this.markOk(got.url);
+    return text;
+  }
+
+  /* 旧版本的歌词缓存键不带档位后缀: 清掉, 避免与新的分档键并存占配额 */
+  private async pruneLegacyLyricsCache(): Promise<void> {
+    const cache = await this.cacheOpen("lyrics");
+    if (cache === null) {
+      return;
+    }
+    for (const key of await cache.keys()) {
+      if (!key.url.includes("%23lrc") && !key.url.includes("%23elrc")) {
+        await cache.delete(key);
+      }
+    }
   }
 
   private async readLyricsCache(name: string): Promise<string> {
@@ -994,24 +1366,35 @@ export class OnlineLibrary {
     await cache.put(this.cacheKey("lyrics", name), new Response(text, { headers: { "content-type": "text/plain; charset=utf-8" } })).catch(() => undefined);
   }
 
-  /* 歌词缓存按字节预算与条数双重上限淘汰: 超出时删最久未使用的条目 */
+  /* 歌词缓存按字节预算与条数双重上限淘汰: 超出时删最久未使用的正文, 偏移记录不参与 */
   async trimLyrics(): Promise<void> {
-    if (this.lyricsBytes <= LYRICS_BUDGET_BYTES && this.lyricsIndex.size <= LYRICS_MAX_ENTRIES) {
+    if (this.lyricsBytes <= LYRICS_BUDGET_BYTES && this.lyricsBodyCount() <= LYRICS_MAX_ENTRIES) {
       return;
     }
     const list = Array.from(this.lyricsIndex.entries()).sort((a, b) => a[1].at - b[1].at);
     const cache = await this.cacheOpen("lyrics");
     for (const [name, meta] of list) {
-      if (this.lyricsBytes <= LYRICS_BUDGET_BYTES && this.lyricsIndex.size <= LYRICS_MAX_ENTRIES) {
+      if (this.lyricsBytes <= LYRICS_BUDGET_BYTES && this.lyricsBodyCount() <= LYRICS_MAX_ENTRIES) {
         break;
       }
-      if (cache !== null) {
-        await cache.delete(this.cacheKey("lyrics", name));
+      if (meta.bytes === 0) {
+        continue;
       }
-      this.lyricsText.delete(name);
-      this.lyricsIndex.delete(name);
+      for (const tier of ["lrc", "elrc"]) {
+        const key = name + "#" + tier;
+        this.lyricsText.delete(key);
+        if (cache !== null) {
+          await cache.delete(this.cacheKey("lyrics", key));
+        }
+      }
       this.lyricsBytes -= meta.bytes;
+      if (meta.offsetMs !== 0) {
+        this.lyricsIndex.set(name, { offsetMs: meta.offsetMs, bytes: 0, at: meta.at, tiers: {} });
+      } else {
+        this.lyricsIndex.delete(name);
+      }
     }
+    this.recountLyricsBytes();
     this.saveLyricsIndex();
   }
 }

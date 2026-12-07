@@ -27,7 +27,12 @@ export const design = {
   onlineRetryBaseMs: 5000,
   onlineRetryMaxMs: 60000,
   onlineRetryStepMs: 5000,
+  /* 封面缓存生命周期: 默认天数与设置页可选档位, 与桌面端 Define.qml 同档;
+   * 生命周期在缓存写入那一刻定下, 之后改档位不影响已经缓存的封面 */
   coverCacheTtlDefaultDays: 28,
+  coverCacheTtlDayOptions: [1, 7, 28, 30],
+  /* 封面并发上限: 卡片与列表行同时请求时, 超出的按优先级排队 */
+  coverConcurrency: 6,
   /* 歌词: 字号档位, 逐字窗口, 偏移步长与上下限, 当前行颜色候选与锚定比例候选 */
   lyricsFontSizeDefault: 20,
   lyricsFontSizeMin: 20,

@@ -71,6 +71,18 @@
   border-color: var(--chose-cyan-color);
 }
 
+/* 缓存段: 清理按钮与占用统计同一行 */
+.cacheRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cacheStat {
+  font-size: 13px;
+  color: var(--btn-icon-color);
+}
+
 .aboutName {
   font-size: 20px;
   font-weight: 600;

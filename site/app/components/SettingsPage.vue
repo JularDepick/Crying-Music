@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /* 设置: 歌词, 按键绑定, 关于与许可三组; 桌面端的播放策略与下载分组不适用于 web 端 */
-import { computed, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useApp } from "@/composables/useApp";
 import { appInfo, authorInfo, design } from "@/lib/design";
 import { online } from "@/lib/online";
+import type { CacheUsage } from "@/lib/online";
 import { fileSize2text } from "@/lib/format";
 import styles from "./list.module.css";
 import settings from "./settings.module.css";
@@ -156,13 +157,48 @@ const rootCount = computed(() => {
   bump();
   return online.metaGroups.reduce((n, group) => n + group.roots.length, 0);
 });
-const coverStat = computed(() => {
-  bump();
-  return online.coverStats();
+/* 封面缓存档位: 与 Select 的字符串值互转, 当前档位由在线曲库读取 */
+const coverTtlOptions = design.coverCacheTtlDayOptions.map((days) => ({ label: String(days) + " 天", value: String(days) }));
+const coverTtl = ref(String(online.getCoverTtlDays()));
+const onCoverTtlChange = (value: string) => {
+  coverTtl.value = String(online.setCoverTtlDays(Number(value)));
+};
+
+/* 缓存占用: 条数与字节来自索引, 配额来自浏览器; 清理后重取 */
+const cacheUsage = ref<CacheUsage>({ coverCount: 0, coverBytes: 0, lyricsCount: 0, lyricsBytes: 0, quota: null, usage: null });
+const refreshUsage = () => {
+  void online.cacheUsage().then((one) => {
+    cacheUsage.value = one;
+  });
+};
+/* 字节文本: 零值按 0 B 显示, 不用 fileSize2text 的未知占位 */
+const sizeText = (bytes: number): string => (bytes > 0 ? fileSize2text(bytes) : "0 B");
+const coverUsageText = computed(() => {
+  const one = cacheUsage.value;
+  return one.coverCount === 0 ? "尚无封面缓存" : "已缓存 " + one.coverCount + " 张 / " + sizeText(one.coverBytes);
 });
-const lyricsStat = computed(() => {
-  bump();
-  return online.lyricsStats();
+const lyricsUsageText = computed(() => {
+  const one = cacheUsage.value;
+  return one.lyricsCount === 0 ? "尚无歌词缓存" : "已缓存 " + one.lyricsCount + " 份 / " + sizeText(one.lyricsBytes);
+});
+const storageText = computed(() => {
+  const one = cacheUsage.value;
+  if (one.usage === null || one.quota === null) {
+    return "浏览器未提供存储配额信息, 这里只统计本站的封面与歌词索引.";
+  }
+  return "浏览器已用 " + sizeText(one.usage) + " / 配额 " + sizeText(one.quota) + ".";
+});
+const onClearCovers = () => {
+  void online.clearCovers().then(refreshUsage);
+};
+const onClearLyrics = () => {
+  void online.clearLyrics().then(refreshUsage);
+};
+
+onMounted(refreshUsage);
+/* 切到设置页的任一分类时重取一次, 缓存规模可能已在别的页面变化 */
+watch(tab, () => {
+  refreshUsage();
 });
 </script>
 
@@ -193,6 +229,26 @@ const lyricsStat = computed(() => {
           <span :class="settings.label">歌词字号</span>
           <Choose :value="state.ui.lyricsFontSize" :options="fontSizeOptions" @change="onFontSizeChange" />
           <p :class="settings.note">歌词页内也可以用右键菜单随时调整字号, 当前行颜色与锚定位置.</p>
+
+          <span :class="settings.label">封面缓存</span>
+          <Select :options="coverTtlOptions" :value="coverTtl" @change="onCoverTtlChange" />
+          <p :class="settings.note">
+            缓存生命周期在封面写入那一刻确定, 改档位只影响之后缓存的封面; 封面过期或坏图可以立即清理后重新下载.
+          </p>
+          <div :class="settings.cacheRow">
+            <ConfirmButton label="立即清理" confirm-label="确认清理" :width="100" @confirm="onClearCovers" />
+            <span :class="settings.cacheStat">{{ coverUsageText }}</span>
+          </div>
+
+          <span :class="settings.label">歌词缓存</span>
+          <div :class="settings.cacheRow">
+            <ConfirmButton label="立即清理" confirm-label="确认清理" :width="100" @confirm="onClearLyrics" />
+            <span :class="settings.cacheStat">{{ lyricsUsageText }}</span>
+          </div>
+          <p :class="settings.note">
+            增强与普通两档歌词各用各的缓存名, 超出 4MB 或 400 份时按最久未用淘汰; 清理只删本地正文, 手动调整的歌词偏移保留.
+          </p>
+          <p :class="settings.note">{{ storageText }}</p>
         </div>
 
         <div v-else-if="tab === 'keys'" :class="settings.section">
@@ -248,9 +304,7 @@ const lyricsStat = computed(() => {
           <span :class="settings.label">在线曲库与本地缓存</span>
           <p :class="settings.note">
             当前曲目 {{ rowsCount }} 首, 覆盖 {{ rootCount }} 个数据根;
-            封面缓存 {{ coverStat.count }} 张 / {{ fileSize2text(coverStat.bytes) }},
-            歌词缓存 {{ lyricsStat.count }} 份 / {{ fileSize2text(lyricsStat.bytes) }}.
-            缓存命中时直接复用, 超出预算按最久未用淘汰.
+            缓存命中时直接复用, 封面与歌词的占用与清理在歌词分组里.
           </p>
 
           <div :class="settings.authorFoot">{{ appInfo.name }} · {{ authorInfo.name }}</div>
