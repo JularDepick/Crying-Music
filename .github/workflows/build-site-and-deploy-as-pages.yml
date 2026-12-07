@@ -1,7 +1,8 @@
 # 构建并部署静态内容到 GitHub Pages(可复用工作流)
 # 本文件只放执行内容, 不放触发条件: 触发交给 main 上的 while-push-main-site.yml
 # 与 online-data 分支上的 while-push-online-data.yml, 两者都用 @main 调用本文件
-# 发布内容 = main 分支的 site/ 目录 + online-data 分支的全量内容(在线曲库数据: oss/ 与 audio/)
+# 发布内容 = main 分支 site/ 的构建产物 + online-data 分支的全量内容(在线曲库数据: oss/ 与 audio/)
+# 约定: site 是 Next.js 纯前端工程, 由本工作流现场构建成静态站点, 只发布构建产物, 不发布工程源码
 # 约定: 同名路径以 online-data 为准; .git 与 .github 不进发布目录, .gitignore 不作为内容发布
 # 约定: 本文件不写 concurrency, 互斥与撤回由调用方用同一个并发组实现, 同名组会导致自我取消
 # 约定: 被复用工作流拿到的 github 上下文属于调用方, 因此下面的 checkout 必须显式写 ref
@@ -20,7 +21,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: 拉取main分支
         uses: actions/checkout@v4
@@ -36,16 +37,41 @@ jobs:
           path: repo-online
           fetch-depth: 1
 
+      - name: 安装pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: 安装Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: repo-main/site/pnpm-lock.yaml
+
+      # 构建站点的依赖与产物都由本步骤产生, 仓库里不放 node_modules 与 dist
+      - name: 构建站点
+        shell: bash
+        working-directory: repo-main/site
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm build
+          test -f dist/index.html
+          echo "站点构建产物: 文件 $(find dist -type f | wc -l) 个, 体积 $(du -sh dist | cut -f1)"
+
       - name: 组装发布目录
         shell: bash
         run: |
           set -euo pipefail
           rm -rf _site
           mkdir -p _site
-          # 站点本体: main分支的site/目录, 目录尚无内容时跳过
-          if [ -d repo-main/site ]; then
-            cp -a repo-main/site/. _site/
+          # 站点本体: main分支site/的静态产物, 站点工程缺失或构建产物不全时直接失败
+          if [ ! -f repo-main/site/dist/index.html ]; then
+            echo "::error::站点构建产物缺失, 未找到 repo-main/site/dist/index.html"
+            exit 1
           fi
+          cp -a repo-main/site/dist/. _site/
           # 在线曲库数据: online-data分支的全量内容, 同名路径以它为准;
           # .git与.github不进发布目录, .gitignore不是内容也不发布
           rsync -a --exclude='.git/' --exclude='.github/' --exclude='.gitignore' repo-online/ _site/
