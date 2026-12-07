@@ -22,10 +22,12 @@ pnpm dev
 pnpm build
 ```
 
+构建产物直接落在 `dist/`, 由 `nuxt generate` 生成. 产物里的脚本与样式是相对路径(`app.cdnURL` 为 `./`), 因此部署到任意子路径下都能直接使用, 构建时不需要知道部署在哪一层.
+
 类型检查:
 
 ```
-pnpm exec tsc --noEmit
+pnpm typecheck
 ```
 
 ## 浏览器要求
@@ -37,8 +39,9 @@ pnpm exec tsc --noEmit
 
 ## 技术形态
 
-- Next.js App Router, 静态导出, 客户端渲染
-- React 与 TypeScript, 严格模式
+- Nuxt 4 与 Vue 3, 静态生成(`ssr: false`), 纯客户端渲染
+- 页面切换由 `app/lib/store.ts` 自己的页面状态驱动, 不使用文件路由
+- TypeScript 严格模式
 - 手写 CSS, 设计令牌集中在根元素变量, 组件样式就近使用 CSS Modules
 - 零额外运行时依赖, 动画只使用 CSS 过渡与 CSS 关键帧
 
@@ -46,16 +49,16 @@ pnpm exec tsc --noEmit
 
 ```
 site/
-├── app/                  # 入口, 全局样式与布局
-├── components/           # 界面组件, 页面与通用控件
-│   └── pages/            # 首页推荐, 喜欢, 最近, 搜索, 设置, 主题
-├── lib/                  # 纯逻辑: 状态, 在线曲库, 搜索, 歌词, 主题
-├── public/               # 图标与站点图标
-├── next.config.ts        # 静态导出配置
+├── app/                    # 应用源码(源码根目录)
+│   ├── app.vue             # 应用入口
+│   ├── assets/css/         # 全局样式与设计令牌
+│   ├── components/         # 界面组件, 页面与通用控件(含 CSS Modules)
+│   ├── composables/        # 组合式函数: 状态桥, 封面, 歌词, 窄屏, 子面板
+│   ├── lib/                # 纯逻辑: 状态, 在线曲库, 搜索, 歌词, 主题
+│   └── env.d.ts            # 样式模块的类型声明
+├── public/                 # 图标与站点图标
+├── nuxt.config.ts          # 静态生成配置
 ├── package.json
+├── pnpm-workspace.yaml     # pnpm 构建脚本白名单
 └── tsconfig.json
 ```
-
-## 作者
-
-[JularDepick](https://github.com/JularDepick)

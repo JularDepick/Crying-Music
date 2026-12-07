@@ -2,7 +2,7 @@
 # 本文件只放执行内容, 不放触发条件: 触发交给 main 上的 while-push-main-site.yml
 # 与 online-data 分支上的 while-push-online-data.yml, 两者都用 @main 调用本文件
 # 发布内容 = main 分支 site/ 的构建产物 + online-data 分支的全量内容(在线曲库数据: oss/ 与 audio/)
-# 约定: site 是 Next.js 纯前端工程, 由本工作流现场构建成静态站点, 只发布构建产物, 不发布工程源码
+# 约定: site 是 Nuxt 纯前端工程, 由本工作流现场构建成静态站点, 只发布构建产物, 不发布工程源码
 # 约定: 同名路径以 online-data 为准; .git 与 .github 不进发布目录, .gitignore 不作为内容发布
 # 约定: 本文件不写 concurrency, 互斥与撤回由调用方用同一个并发组实现, 同名组会导致自我取消
 # 约定: 被复用工作流拿到的 github 上下文属于调用方, 因此下面的 checkout 必须显式写 ref
