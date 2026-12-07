@@ -1,6 +1,7 @@
 <script setup lang="ts">
-/* 左侧栏: 拖动把手展开或收起, 窄屏下始终收起 */
+/* 左侧栏: 拖动把手展开或收起, 窄屏下固定收起且只留图标入口 */
 import { computed, ref } from "vue";
+import type { CSSProperties } from "vue";
 import type { RouteId } from "@/lib/types";
 import { appInfo, authorInfo } from "@/lib/design";
 import { useApp } from "@/composables/useApp";
@@ -19,7 +20,11 @@ const { state, store } = useApp();
 const narrow = useNarrow();
 const spread = computed(() => state.value.ui.sidebarSpread && !narrow.value);
 
+/* 窄屏下不允许展开, 把手也不渲染, 这里再兜一层避免误改状态 */
 const onHandleDown = (event: PointerEvent) => {
+  if (narrow.value) {
+    return;
+  }
   drag.value = { x: event.clientX, spread: spread.value };
   (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
 };
@@ -47,11 +52,15 @@ const onHandleUp = () => {
 const toggleSpread = () => store.setSidebar(!spread.value);
 const openSettings = () => store.jump("settings");
 const openTheme = () => store.jump("theme");
+
+/* 收起态宽度只有 75 像素, 三个图标要收窄间距才放得下, 理想做法是写进 shell.module.css */
+const compactFoot: CSSProperties = { gap: "6px" };
 </script>
 
 <template>
   <aside :class="styles.sidebar">
     <div
+      v-if="!narrow"
       :class="styles.sidebarHandle"
       title="拖动展开或收起左侧栏"
       @pointerdown="onHandleDown"
@@ -77,17 +86,18 @@ const openTheme = () => store.jump("theme");
       </button>
     </nav>
 
-    <div :class="[styles.foot, !spread && styles.footCollapsed]">
+    <div :class="[styles.foot, !spread && styles.footCollapsed]" :style="spread ? undefined : compactFoot">
+      <!-- 窄屏不能展开, 展开按钮不渲染, 避免出现点了没反应的按钮 -->
       <IconButton
+        v-if="!narrow"
         :name="spread ? 'leftsidebar/spreaded' : 'leftsidebar/spread'"
         :size="20"
         :title="spread ? '收起左侧栏' : '展开左侧栏'"
         @click="toggleSpread"
       />
-      <template v-if="spread">
-        <IconButton name="leftsidebar/settings" :size="20" title="设置" @click="openSettings" />
-        <IconButton name="leftsidebar/theme" :size="20" title="主题" @click="openTheme" />
-      </template>
+      <!-- 设置与主题常驻侧栏底部, 窄屏与收起态也保持一步可达 -->
+      <IconButton name="leftsidebar/settings" :size="20" title="设置" @click="openSettings" />
+      <IconButton name="leftsidebar/theme" :size="20" title="主题" @click="openTheme" />
     </div>
 
     <div v-if="spread" :class="styles.brand" :title="appInfo.name + ' · ' + authorInfo.name">

@@ -68,6 +68,18 @@ const isTyping = (target: EventTarget | null): boolean => {
   return tag === "input" || tag === "textarea" || tag === "select" || el.isContentEditable;
 };
 
+/* 可交互控件: 空格在这些元素上有原生激活语义, 全局快捷键让位给浏览器 */
+const CONTROL_SELECTOR =
+  "button, a[href], input, textarea, select, [role='button'], [role='slider'], [role='switch'], [role='tab'], [tabindex]";
+
+const isControl = (target: EventTarget | null): boolean => {
+  const el = target as HTMLElement | null;
+  if (el === null || typeof el.closest !== "function") {
+    return false;
+  }
+  return el.closest(CONTROL_SELECTOR) !== null;
+};
+
 const matches = (event: KeyboardEvent, sequence: string): boolean => {
   const parts = sequence.split("+");
   const key = parts.pop() ?? "";
@@ -119,6 +131,10 @@ const onGlobalKey = (event: KeyboardEvent) => {
   ];
   for (const action of actions) {
     if (matches(event, store.shortcutKeyOf(action.id))) {
+      /* 空格落在按钮或滑块等控件上时不接管, 否则键盘用户无法用空格激活控件 */
+      if (event.code === "Space" && isControl(event.target)) {
+        return;
+      }
       event.preventDefault();
       action.run();
       return;

@@ -5,6 +5,7 @@ import {
   onMounted,
   onUnmounted,
   ref,
+  shallowRef,
   watch,
   type ComponentPublicInstance,
   type CSSProperties
@@ -29,7 +30,9 @@ const entry = computed<Entry | null>(() => {
   }
   return state.value.queue.find((one) => one.key === key) ?? null;
 });
-const cover = useCover(entry);
+/* 歌词页封面常驻视口: 传观察元素走可视优先级 */
+const coverRef = shallowRef<Element | null>(null);
+const cover = useCover(entry, coverRef);
 const lyrics = useLyrics(entry);
 /* 歌词缓存键: 偏移量按它读写, 空串表示该曲没有歌词文件 */
 const variant = computed(() => lyrics.value.name);
@@ -92,6 +95,8 @@ const lyricsStyle = computed(() => ({
 }));
 
 const noLyricsStyle = computed(() => ({ fontSize: fontSize.value + "px", fontFamily: "var(--lyrics-font)" }));
+/* 加载态复用占位样式, 只用降低不透明度区分, 不引入动画 */
+const loadingStyle = computed<CSSProperties>(() => ({ ...noLyricsStyle.value, opacity: 0.6 }));
 
 const seekStyle = computed(() => ({
   left: size.value.w * 0.576 - 76 + "px",
@@ -109,7 +114,12 @@ const barStyle = computed<CSSProperties>(() => ({
   transition: "opacity " + design.playerBarFadeMs + "ms ease"
 }));
 
-const seekTimeText = computed(() => mmss(lyrics.value.lines[lyrics.value.index]?.t ?? 0));
+/* 气泡时间: 行时间戳减去偏移量才是真实播放位置, 与跳转同口径, 结果不小于 0 */
+const seekTimeText = computed(() => {
+  const line = lyrics.value.lines[lyrics.value.index];
+  const sec = (line?.t ?? 0) - lyrics.value.offsetMs / 1000;
+  return mmss(Math.max(0, sec));
+});
 
 /* 行元素登记: 卸载时置空, 与旧实现的 ref 回调一致 */
 const setLineRef = (index: number, el: Element | ComponentPublicInstance | null) => {
@@ -310,8 +320,9 @@ const seekToLine = () => {
   }
   userScrolled.value = false;
   anchorToCurrent();
+  /* 行时间戳减去偏移量才是真实播放位置, 与桌面 LyricsSubTab 的跳转同口径 */
   if (line.t >= 0) {
-    store.seek(line.t * 1000);
+    store.seek(Math.max(0, line.t * 1000 - lyrics.value.offsetMs));
   }
 };
 
@@ -335,12 +346,17 @@ const setAnchor = (ratio: number) => store.setLyricsAnchor(ratio);
 
 /* 偏移量文案: 正数带加号, 负数直接带负号 */
 const offsetText = computed(() => (lyrics.value.offsetMs > 0 ? "+" : "") + lyrics.value.offsetMs + " ms");
-/* 菜单脚注: 标注当前歌词档位, 空稿时补一句提示 */
-const footText = computed(
-  () =>
-    (state.value.ui.lyricsEnhanced ? "增强歌词(elrc)" : "普通歌词(lrc)") +
-    (lyrics.value.placeholder ? " · 该曲暂无歌词" : "")
-);
+/* 菜单脚注: 标注当前歌词档位, 加载中与无歌词各补一句提示 */
+const footText = computed(() => {
+  const tier = state.value.ui.lyricsEnhanced ? "增强歌词(elrc)" : "普通歌词(lrc)";
+  if (lyrics.value.status === "loading") {
+    return tier + " · 歌词加载中";
+  }
+  if (lyrics.value.status === "empty") {
+    return tier + " · 该曲暂无歌词";
+  }
+  return tier;
+});
 
 onMounted(() => {
   /* 页面尺寸由观察器跟踪, 窗口缩放与侧栏展开都会改变可用宽高 */
@@ -382,7 +398,7 @@ onUnmounted(() => {
     </button>
 
     <div :class="styles.cover" :style="coverStyle">
-      <img :src="cover" alt="封面" :class="styles.coverImg" />
+      <img ref="coverRef" :src="cover" alt="封面" :class="styles.coverImg" />
     </div>
 
     <div :class="styles.head" :style="headStyle">
@@ -397,9 +413,9 @@ onUnmounted(() => {
       @scroll="onLyricsScroll"
       @contextmenu="onLyricsContextMenu"
     >
-      <div v-if="lyrics.lines.length === 0" :class="styles.noLyrics" :style="noLyricsStyle">
-        {{ lyrics.placeholder ? "暂无歌词" : "" }}
-      </div>
+      <!-- 加载中与无歌词分开渲染, 避免把在途请求显示成没有歌词 -->
+      <div v-if="lyrics.status === 'loading'" :class="styles.noLyrics" :style="loadingStyle">歌词加载中</div>
+      <div v-else-if="lyrics.status === 'empty'" :class="styles.noLyrics" :style="noLyricsStyle">暂无歌词</div>
       <template v-else>
         <div
           v-for="(line, index) in lyrics.lines"

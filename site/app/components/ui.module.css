@@ -315,6 +315,24 @@
   border-radius: 2px;
   background: transparent;
   z-index: 5;
+  cursor: pointer;
+  touch-action: none;
+  outline: none;
+}
+
+/* 视觉仍是一条 4 像素细条, 向左扩 6 像素做指针热区, 方便抓住拖动 */
+.scrollTrack::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -6px;
+  right: 0;
+}
+
+.scrollTrack:focus-visible {
+  outline: 1px solid var(--chose-cyan-color);
+  outline-offset: 2px;
 }
 
 .scrollThumb {
@@ -327,6 +345,7 @@
   transition: background var(--fade-fast) ease;
 }
 
-.scrollTrack:hover .scrollThumb {
+.scrollTrack:hover .scrollThumb,
+.scrollTrack:active .scrollThumb {
   background: var(--forbd-dark-color);
 }

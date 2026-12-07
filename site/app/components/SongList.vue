@@ -1,8 +1,19 @@
 <script setup lang="ts">
 /* 列表: 行委托, 细滚动条与右下角两枚悬浮按钮
  * 定位请求由宿主发起, 列表消费后清空 */
-import { computed, getCurrentInstance, onMounted, onUnmounted, ref, watch } from "vue";
+import {
+  computed,
+  getCurrentInstance,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  onUnmounted,
+  ref,
+  shallowRef,
+  watch
+} from "vue";
 import { useApp } from "@/composables/useApp";
+import { online } from "@/lib/online";
 import type { Entry } from "@/lib/types";
 import styles from "./list.module.css";
 
@@ -14,7 +25,23 @@ const props = defineProps<{
 
 const emit = defineEmits<{ locate: [entry: Entry] }>();
 
-const { state, store } = useApp();
+const { store } = useApp();
+
+/* 列表只关心三个切片: 定位请求, 当前曲目与播放态;
+ * 直接订阅 store, 播放进度变化不会让每行重算 */
+const pickSlice = () => {
+  const one = store.getSnapshot();
+  return { locate: one.locate, currentKey: one.currentKey, playing: one.playing };
+};
+const slice = shallowRef(pickSlice());
+const stopStore = store.subscribe(() => {
+  const next = pickSlice();
+  const now = slice.value;
+  if (now.locate !== next.locate || now.currentKey !== next.currentKey || now.playing !== next.playing) {
+    slice.value = next;
+  }
+});
+
 const scrollRef = ref<HTMLElement | null>(null);
 const scrollTop = ref(0);
 const viewHeight = ref(0);
@@ -25,7 +52,29 @@ const hasLocate = instance?.vnode.props?.onLocate !== undefined;
 
 let observer: ResizeObserver | null = null;
 
+/* 消费定位请求: 目标行滚到视口中部并清空; 找不到目标条目时同样清空, 避免残留到下一次刷新 */
+const consumeLocate = () => {
+  const target = slice.value.locate;
+  if (target === null || target.listId !== props.listId) {
+    return;
+  }
+  const index = props.entries.findIndex((one) => one.key === target.key);
+  const el = scrollRef.value;
+  if (el !== null && index >= 0) {
+    el.scrollTo({ top: Math.max(0, index * 60 - el.clientHeight / 2 + 30), behavior: "smooth" });
+  }
+  store.clearLocate();
+};
+
+/* 换列表或换页时撤销上一份列表排队中的封面请求, 不让旧请求继续占用并发额度;
+ * 只能在 beforeUnmount 调用: unmounted 在 post 队列里, 那时新页已挂载并入队, 会连带撤掉新页的请求 */
+const releaseQueuedCovers = () => {
+  online.releaseIdleCovers();
+};
+
 onMounted(() => {
+  /* 定位请求可能在列表挂载前就已写入, 初始值不触发 watch, 挂载后主动消费一次 */
+  void nextTick(consumeLocate);
   const el = scrollRef.value;
   if (el === null) {
     return;
@@ -37,9 +86,14 @@ onMounted(() => {
   observer.observe(el);
 });
 
+onBeforeUnmount(() => {
+  releaseQueuedCovers();
+});
+
 onUnmounted(() => {
   observer?.disconnect();
   observer = null;
+  stopStore();
 });
 
 const onScroll = () => {
@@ -47,24 +101,16 @@ const onScroll = () => {
 };
 
 /* 只在搜索结果回跳时滚动定位, 普通单击选中不滚动列表 */
-const locate = computed(() => state.value.locate);
-watch(
-  [locate, () => props.listId, () => props.entries],
-  ([target, listId, list]) => {
-    if (target === null || target.listId !== listId) {
-      return;
-    }
-    const index = list.findIndex((one) => one.key === target.key);
-    const el = scrollRef.value;
-    if (el !== null && index >= 0) {
-      el.scrollTo({ top: Math.max(0, index * 60 - el.clientHeight / 2 + 30), behavior: "smooth" });
-    }
-    store.clearLocate();
-  },
-  { flush: "post" }
-);
+const locate = computed(() => slice.value.locate);
+watch([locate, () => props.listId, () => props.entries], consumeLocate, { flush: "post" });
 
-const playingIndex = computed(() => props.entries.findIndex((one) => one.key === state.value.currentKey));
+/* 列表标识变化即换了一份列表, 先撤掉上一份的排队请求再渲染新行 */
+watch(() => props.listId, releaseQueuedCovers);
+
+const playingIndex = computed(() => {
+  slice.value;
+  return props.entries.findIndex((one) => one.key === slice.value.currentKey);
+});
 const rowTop = computed(() => playingIndex.value * 60);
 const playingOutOfView = computed(
   () =>
@@ -73,7 +119,7 @@ const playingOutOfView = computed(
 );
 
 const jumpToPlaying = () => {
-  store.select(props.listId, state.value.currentKey);
+  store.select(props.listId, slice.value.currentKey);
   scrollRef.value?.scrollTo({ top: Math.max(0, playingIndex.value * 60 - 8), behavior: "smooth" });
 };
 

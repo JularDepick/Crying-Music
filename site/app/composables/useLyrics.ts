@@ -8,12 +8,15 @@ import { design } from "@/lib/design";
 import type { Entry } from "@/lib/types";
 import type { LyricLine as Line } from "@/lib/lyrics";
 
+/* 歌词状态: loading 表示有歌词名但正文未到, empty 表示请求失败或没有可用正文, ready 表示可以渲染 */
+export type LyricStatus = "loading" | "empty" | "ready";
+
 export interface LyricState {
   lines: Line[];
   index: number;
   word: number;
   progress: number;
-  placeholder: boolean;
+  status: LyricStatus;
   offsetMs: number;
   name: string;
 }
@@ -23,8 +26,10 @@ export function useLyrics(entry: MaybeRefOrGetter<Entry | null>): Ref<LyricState
   const { state } = useApp();
   /* 歌词原文: 条目切换时先清空, 拉取失败也只清空, 与原实现一致 */
   const text = ref("");
-  /* 空稿标记: 原实现只在加载前后写入 false, 这里保持同一行为 */
-  const placeholder = ref(false);
+  /* 歌词状态: 切换条目先回到 loading, 拉取有结果后才落定 empty 或 ready */
+  const status = ref<LyricStatus>("loading");
+  /* 已拉取的歌词签名: 同一份歌词重复触发时不再重载, 避免闪回加载态 */
+  let loadedFor = "";
   /* 帧计数: 每帧自增一次, 由依赖它的 computed 触发重算, 对应原实现的 setTick */
   const tick = ref(0);
   /* 加载轮次号: 条目切换后丢弃上一次未完成的拉取结果, 对应原实现的 alive 标记 */
@@ -46,26 +51,36 @@ export function useLyrics(entry: MaybeRefOrGetter<Entry | null>): Ref<LyricState
   watch(
     [() => toValue(entry)?.key ?? "", () => toValue(entry)?.lyricsName ?? "", () => state.value.ui.lyricsEnhanced],
     () => {
-      text.value = "";
-      placeholder.value = false;
-      loadToken += 1;
-      const token = loadToken;
       const one = toValue(entry);
-      if (one === null || one.lyricsName === "") {
+      const name = one?.lyricsName ?? "";
+      const enhanced = state.value.ui.lyricsEnhanced;
+      /* 签名与歌词缓存键同口径, 只用来判断同一份歌词是否已经拉过 */
+      const sig = name === "" ? "" : name + (enhanced ? "#elrc" : "#lrc");
+      if (sig !== "" && sig === loadedFor && status.value !== "empty") {
         return;
       }
-      const enhanced = state.value.ui.lyricsEnhanced;
+      loadedFor = sig;
+      /* 切换条目先回到加载态: 上一首的正文与状态都不保留, 也不显示空态 */
+      text.value = "";
+      status.value = name === "" ? "empty" : "loading";
+      loadToken += 1;
+      const token = loadToken;
+      if (name === "") {
+        return;
+      }
       void (async () => {
         try {
-          const body = await online.requestLyrics(one.lyricsName, enhanced);
-          if (token === loadToken) {
-            text.value = body;
-            placeholder.value = false;
+          const body = await online.requestLyrics(name, enhanced);
+          if (token !== loadToken) {
+            return;
           }
+          text.value = body;
+          /* 正文为空或解析不出任何行都按无歌词处理 */
+          status.value = lines.value.length === 0 ? "empty" : "ready";
         } catch {
           if (token === loadToken) {
             text.value = "";
-            placeholder.value = false;
+            status.value = "empty";
           }
         }
       })();
@@ -115,7 +130,7 @@ export function useLyrics(entry: MaybeRefOrGetter<Entry | null>): Ref<LyricState
       index,
       word: prog.index,
       progress: prog.progress,
-      placeholder: placeholder.value,
+      status: status.value,
       offsetMs: offsetMs.value,
       name: variant.value
     };
