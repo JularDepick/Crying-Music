@@ -2246,7 +2246,8 @@ ApplicationWindow {
                     /* 滚动推进用节拍而不是绑定: 逐字测量会写共享度量对象, 绑定里推进会互相触发;
                      * 文本已经不需要滚动时也推一拍, 把残留的水平位移清掉 */
                     Timer {
-                        interval: 40;
+                        /* 约 60 帧: 25 帧在滚动跟随时看得出顿挫, 这里只推一个数值, 开销可以忽略 */
+                        interval: 16;
                         repeat: true;
                         running: (desktopLyrics.visible===true
                                   && (lyricViewport.overflowPx>0 || lyricViewport.scrollX!==0));
@@ -2372,6 +2373,12 @@ ApplicationWindow {
             repeat: false;
             onTriggered: {
                 window.saveDesktopLyricsPos();
+            }
+        }
+        /* 行数或字号变化会让窗口变高, 贴着屏幕底部时先夹回屏内再谈落盘 */
+        onHeightChanged: {
+            if(desktopLyrics.visible===true) {
+                window.clampDesktopLyricsToScreen();
             }
         }
         onXChanged: {
@@ -2524,8 +2531,8 @@ ApplicationWindow {
             window.saveDesktopLyricsPos();
             desktopLyrics.visible=false;
         }
+        /* 写存储即可: locked 是绑定, 存储变化会带动 flags 重建窗口, 这里不要直接赋值 */
         GlobalFileStorage.setDesktopLyricsLocked(locked);
-        desktopLyrics.locked=locked;
         if(shown===true) {
             /* 重建后补一次显示: 位置按重建前的坐标回填, 再夹一次保证在屏内 */
             Qt.callLater(function() {
