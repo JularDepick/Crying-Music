@@ -7,21 +7,59 @@ import AppHelper 1.0
 
 import "./"
 
-/* 设置页: 顶部按分类 tab 分成播放与下载, 歌词与缓存, 按键绑定, 关于与许可四组子页;
+/* 设置页: 顶部按分类 tab 分成播放与下载, 歌词与缓存, 桌面歌词, 按键绑定, 关于与许可五组子页;
  * 每个子页的正文放在可滚动区域里, 窗口变矮时由右侧细滚动条与滚轮承接;
  * 偏好都写成界面状态, 重启后保持; 换挡统一用 CustomChoose, 开关统一用 CustomSwitch */
 MainAreaFatherPage {
     id: mainArea_SettingsPage;
     visible: false;
-    /* 当前分类: play 为播放与下载, cache 为歌词与缓存, keys 为按键绑定, about 为关于与许可 */
+    /* 当前分类: play 为播放与下载, cache 为歌词与缓存, desktopLyrics 为桌面歌词,
+     * keys 为按键绑定, about 为关于与许可 */
     property string tabId: "play";
     /* 分类候选 */
     property var tabOptions: [
         {"id":"play","label":"播放与下载"},
         {"id":"cache","label":"歌词与缓存"},
+        {"id":"desktopLyrics","label":"桌面歌词"},
         {"id":"keys","label":"按键绑定"},
         {"id":"about","label":"关于与许可"}
     ];
+    /* 宿主窗口: 桌面歌词分类要调用窗口的锁定, 复位位置与开关动作 */
+    property var theWindow: null;
+    /* 悬浮歌词字号倍率候选: 值即倍率, 文案带折算后的像素数, 便于直接判断大小 */
+    property var desktopLyricsScaleOptions: buildDesktopLyricsScaleOptions();
+    function buildDesktopLyricsScaleOptions() {
+        var res=[];
+        var opts=Define.desktopLyricsFontScaleOptions;
+        var base=GlobalFileStorage.lyricsFontSize();
+        for(var i=0;i<opts.length;i++) {
+            var scale=Number(opts[i]);
+            res.push({"label":String(scale)+" 倍 / "+Math.round(base*scale)+" 像素","value":scale});
+        }
+        return res;
+    }
+    /* 悬浮歌词底色不透明度候选: 值即百分比 */
+    property var desktopLyricsBgOptions: buildDesktopLyricsBgOptions();
+    function buildDesktopLyricsBgOptions() {
+        var res=[];
+        var opts=Define.desktopLyricsBgPercentOptions;
+        for(var i=0;i<opts.length;i++) {
+            var p=Number(opts[i]);
+            res.push({"label":(p===0? "全透明":String(p)+"%"),"value":p});
+        }
+        return res;
+    }
+    /* 悬浮歌词行数候选: 值即行数 */
+    property var desktopLyricsLineOptions: buildDesktopLyricsLineOptions();
+    function buildDesktopLyricsLineOptions() {
+        var res=[];
+        var opts=Define.desktopLyricsLineOptions;
+        for(var i=0;i<opts.length;i++) {
+            var n=Number(opts[i]);
+            res.push({"label":(n===2? "双行":"单行"),"value":n});
+        }
+        return res;
+    }
     /* 封面缓存生命周期候选: 值即天数, 档位来自设计常量 */
     property var ttlOptions: buildTtlOptions();
     function buildTtlOptions() {
@@ -395,7 +433,8 @@ MainAreaFatherPage {
         contentWidth: width;
         contentHeight: ((mainArea_SettingsPage.tabId==="play"? playTab.height
                         :(mainArea_SettingsPage.tabId==="cache"? cacheTab.height
-                          :(mainArea_SettingsPage.tabId==="keys"? keysTab.height:aboutTab.height)))+48);
+                          :(mainArea_SettingsPage.tabId==="desktopLyrics"? desktopLyricsTab.height
+                            :(mainArea_SettingsPage.tabId==="keys"? keysTab.height:aboutTab.height))))+48);
         /* 播放与下载 */
         Column {
             id: playTab;
@@ -634,23 +673,6 @@ MainAreaFatherPage {
                     Assist.dlog("界面","歌词字体: ",Define.lyricsFontFamilyResolved);
                 }
             }
-            /* 桌面悬浮歌词字体 */
-            Text {
-                color: Define.textColor;
-                text: "悬浮歌词字体";
-                font.pixelSize: 15;
-                font.weight: 400;
-            }
-            CustomSelect {
-                id: desktopLyricsFontSelect;
-                options: mainArea_SettingsPage.fontOptions;
-                currentValue: GlobalFileStorage.desktopLyricsFontFamily();
-                onChosen: (value, index)=> {
-                    GlobalFileStorage.setDesktopLyricsFontFamily(value);
-                    Define.desktopLyricsFontFamily=GlobalFileStorage.desktopLyricsFontFamily();
-                    Assist.dlog("界面","悬浮歌词字体: ",Define.desktopLyricsFontFamilyResolved);
-                }
-            }
             /* 封面缓存 */
             Text {
                 color: Define.textColor;
@@ -711,6 +733,244 @@ MainAreaFatherPage {
                     onConfirmed: {
                         mainArea_SettingsPage.clearAudioCache();
                         audioClearBtn.reset();
+                    }
+                }
+            }
+        }
+        /* 桌面歌词: 行数, 字体, 字号, 颜色, 底色不透明度, 锁定与位置复位 */
+        Column {
+            id: desktopLyricsTab;
+            visible: (mainArea_SettingsPage.tabId==="desktopLyrics");
+            x: 40;
+            width: settingsFlick.width-80;
+            spacing: 10;
+            /* 分类切换过渡: 只动不透明度与横向位移, 不在宽度上做动画 */
+            opacity: (visible? 1:0);
+            Behavior on opacity {
+                NumberAnimation { duration: Motion.base; easing.type: Motion.easeStandard; }
+            }
+            transform: Translate {
+                x: (desktopLyricsTab.visible? 0:12);
+                Behavior on x {
+                    NumberAnimation { duration: Motion.base; easing.type: Motion.easeStandard; }
+                }
+            }
+            /* 显示行数 */
+            Text {
+                color: Define.textColor;
+                text: "显示行数";
+                font.pixelSize: 15;
+                font.weight: 400;
+            }
+            CustomChoose {
+                id: desktopLyricsLineChoose;
+                options: mainArea_SettingsPage.desktopLyricsLineOptions;
+                currentValue: GlobalFileStorage.desktopLyricsLines();
+                onChosen: (value, index)=> {
+                    GlobalFileStorage.setDesktopLyricsLines(value);
+                    Assist.dlog("界面","悬浮歌词行数: ",value);
+                }
+            }
+            /* 悬浮歌词字体 */
+            Text {
+                color: Define.textColor;
+                text: "悬浮歌词字体";
+                font.pixelSize: 15;
+                font.weight: 400;
+            }
+            CustomSelect {
+                id: desktopLyricsFontSelect;
+                options: mainArea_SettingsPage.fontOptions;
+                currentValue: GlobalFileStorage.desktopLyricsFontFamily();
+                onChosen: (value, index)=> {
+                    GlobalFileStorage.setDesktopLyricsFontFamily(value);
+                    Define.desktopLyricsFontFamily=GlobalFileStorage.desktopLyricsFontFamily();
+                    Assist.dlog("界面","悬浮歌词字体: ",Define.desktopLyricsFontFamilyResolved);
+                }
+            }
+            /* 字号: 以歌词页基准字号为基数乘倍率, 因此歌词页改字号时这里跟着变 */
+            Text {
+                color: Define.textColor;
+                text: "悬浮歌词字号";
+                font.pixelSize: 15;
+                font.weight: 400;
+            }
+            CustomChoose {
+                id: desktopLyricsScaleChoose;
+                options: mainArea_SettingsPage.desktopLyricsScaleOptions;
+                currentValue: GlobalFileStorage.desktopLyricsFontScale();
+                onChosen: (value, index)=> {
+                    GlobalFileStorage.setDesktopLyricsFontScale(value);
+                    Assist.dlog("界面","悬浮歌词字号倍率: ",value);
+                }
+            }
+            Text {
+                color: Define.forbdDarkColor;
+                text: "基准字号取自歌词页, 当前为 "+(Define.lyricsFontSizeDefault)+" 像素基准, "
+                      +"实际字号约 "+Math.round(GlobalFileStorage.lyricsFontSize()
+                                                 *GlobalFileStorage.desktopLyricsFontScale())+" 像素";
+                font.pixelSize: 13;
+                font.weight: 400;
+                width: parent.width;
+                wrapMode: Text.WordWrap;
+            }
+            /* 颜色 */
+            Text {
+                color: Define.textColor;
+                text: "歌词颜色";
+                font.pixelSize: 15;
+                font.weight: 400;
+            }
+            CustomChoose {
+                id: desktopLyricsColorChoose;
+                options: Define.desktopLyricsColorOptions;
+                currentValue: GlobalFileStorage.desktopLyricsColor();
+                onChosen: (value, index)=> {
+                    GlobalFileStorage.setDesktopLyricsColor(value);
+                    Assist.dlog("界面","悬浮歌词颜色: ",(value===""? "跟随歌词页":value));
+                }
+            }
+            /* 自定义颜色: 预设档位不够用时自行取色, 取到的色值同样落盘 */
+            Row {
+                spacing: 10;
+                CustomButtonA {
+                    id: desktopLyricsColorBtn;
+                    width: 120;
+                    height: 30;
+                    transEnabled: false;
+                    background: Rectangle {
+                        anchors.fill: parent;
+                        radius: 15;
+                        color: (parent.hovered? Define.choseDarkColor:Define.hoverDarkColor);
+                        Text {
+                            color: Define.textColor;
+                            anchors.centerIn: parent;
+                            text: "自定义颜色";
+                        }
+                    }
+                    onClicked: {
+                        desktopLyricsColorDialog.open();
+                    }
+                }
+                /* 当前色预览: 框内即实际颜色, 文字给出色值 */
+                Rectangle {
+                    width: 30;
+                    height: 30;
+                    radius: 6;
+                    border.color: Define.forbdDarkColor;
+                    border.width: 1;
+                    color: (GlobalFileStorage.desktopLyricsColor()===""
+                            ? Define.hoverDarkColor:GlobalFileStorage.desktopLyricsColor());
+                    Text {
+                        anchors.centerIn: parent;
+                        color: Define.textColor;
+                        font.pixelSize: 12;
+                        text: (GlobalFileStorage.desktopLyricsColor()===""? "自动":"");
+                    }
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter;
+                    color: Define.forbdDarkColor;
+                    font.pixelSize: 13;
+                    text: (GlobalFileStorage.desktopLyricsColor()===""
+                           ? "当前跟随歌词页":"当前 "+GlobalFileStorage.desktopLyricsColor());
+                }
+            }
+            /* 底色不透明度 */
+            Text {
+                color: Define.textColor;
+                text: "底色不透明度";
+                font.pixelSize: 15;
+                font.weight: 400;
+            }
+            CustomChoose {
+                id: desktopLyricsBgChoose;
+                options: mainArea_SettingsPage.desktopLyricsBgOptions;
+                currentValue: GlobalFileStorage.desktopLyricsBgPercent();
+                onChosen: (value, index)=> {
+                    GlobalFileStorage.setDesktopLyricsBgPercent(value);
+                    Assist.dlog("界面","悬浮歌词底色不透明度: ",value,"%");
+                }
+            }
+            /* 锁定: 锁上后窗口鼠标穿透, 只能用托盘菜单或本开关解锁 */
+            Text {
+                color: Define.textColor;
+                text: "锁定鼠标穿透";
+                font.pixelSize: 15;
+                font.weight: 400;
+            }
+            CustomSwitch {
+                id: desktopLyricsLockSwitch;
+                checked: GlobalFileStorage.desktopLyricsLocked();
+                /* 只写存储与窗口: checked 保持绑定, 由存储变化回推, 不在这里改写 */
+                onToggled: (on)=> {
+                    if(mainArea_SettingsPage.theWindow!==null) {
+                        mainArea_SettingsPage.theWindow.setDesktopLyricsLocked(on);
+                    } else {
+                        GlobalFileStorage.setDesktopLyricsLocked(on);
+                    }
+                }
+            }
+            Text {
+                color: Define.forbdDarkColor;
+                text: "锁定后桌面歌词不再响应鼠标, 从托盘菜单的 锁定桌面歌词 项或本开关解除";
+                font.pixelSize: 13;
+                font.weight: 400;
+                width: parent.width;
+                wrapMode: Text.WordWrap;
+            }
+            /* 位置: 拖动悬浮窗即可移动, 这里把它送回当前屏幕底部居中 */
+            Text {
+                color: Define.textColor;
+                text: "悬浮歌词位置";
+                font.pixelSize: 15;
+                font.weight: 400;
+            }
+            Row {
+                spacing: 10;
+                CustomButtonA {
+                    id: desktopLyricsResetPosBtn;
+                    width: 120;
+                    height: 30;
+                    transEnabled: false;
+                    background: Rectangle {
+                        anchors.fill: parent;
+                        radius: 15;
+                        color: (parent.hovered? Define.choseDarkColor:Define.hoverDarkColor);
+                        Text {
+                            color: Define.textColor;
+                            anchors.centerIn: parent;
+                            text: "回到默认位置";
+                        }
+                    }
+                    onClicked: {
+                        if(mainArea_SettingsPage.theWindow!==null) {
+                            mainArea_SettingsPage.theWindow.resetDesktopLyricsPos();
+                        }
+                    }
+                }
+                CustomButtonA {
+                    id: desktopLyricsToggleBtn;
+                    width: 100;
+                    height: 30;
+                    transEnabled: false;
+                    background: Rectangle {
+                        anchors.fill: parent;
+                        radius: 15;
+                        color: (parent.hovered? Define.choseDarkColor:Define.hoverDarkColor);
+                        Text {
+                            color: Define.textColor;
+                            anchors.centerIn: parent;
+                            /* 文案跟随真实状态: 窗口开着时这一下是关 */
+                            text: ((mainArea_SettingsPage.theWindow!==null
+                                    && mainArea_SettingsPage.theWindow.desktopLyricsVisible===true)
+                                   ? "隐藏悬浮窗":"显示悬浮窗");
+                        }
+                    }
+                    onClicked: {
+                        if(mainArea_SettingsPage.theWindow!==null) {
+                            mainArea_SettingsPage.theWindow.toggleDesktopLyrics();
+                        }
                     }
                 }
             }
@@ -958,6 +1218,21 @@ MainAreaFatherPage {
         height: 0;
     }
     /* 系统文件夹选择框: 选中后写入界面状态, 目录不可写时保留原值 */
+    /* 悬浮歌词自定义颜色 */
+    ColorDialog {
+        id: desktopLyricsColorDialog;
+        title: "选择悬浮歌词颜色";
+        selectedColor: (GlobalFileStorage.desktopLyricsColor()===""
+                        ? "#ffffff":GlobalFileStorage.desktopLyricsColor());
+        onAccepted: {
+            var c=String(selectedColor);
+            GlobalFileStorage.setDesktopLyricsColor(c);
+            Assist.dlog("界面","悬浮歌词自定义颜色: ",c);
+        }
+        onRejected: {
+            Assist.dlog("界面","取消悬浮歌词自定义颜色");
+        }
+    }
     FolderDialog {
         id: downloadDirDialog;
         title: "选择下载目录";

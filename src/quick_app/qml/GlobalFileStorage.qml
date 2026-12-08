@@ -148,7 +148,14 @@ Item {
         shortcutKeys: ({}),
         /* 桌面悬浮歌词窗口位置: null 表示尚未记录过, 打开时落默认位置 */
         desktopLyricsX: null,
-        desktopLyricsY: null
+        desktopLyricsY: null,
+        /* 桌面悬浮歌词的显示偏好: 倍率 0 表示用设计默认值, 底色 -1 表示用设计默认值,
+         * 行数 0 表示用设计默认值, 颜色空串表示跟随歌词页, 锁定为鼠标穿透 */
+        desktopLyricsFontScale: 0,
+        desktopLyricsColor: "",
+        desktopLyricsBgPercent: -1,
+        desktopLyricsLines: 0,
+        desktopLyricsLocked: false
     });
     /* 目录决策: 指针优先, 其次 A, 再 B, 最后兜底 C; 三个候选都不可用时退出应用。
      * 全过程输出 [存储目录] 前缀的日志, 便于在运行控制台里追决策路径 */
@@ -765,7 +772,17 @@ Item {
                                        ? us.shortcutKeys:{}),
                        /* 桌面悬浮歌词窗口位置: 缺失或非法时记为未设置 */
                        "desktopLyricsX":(typeof us.desktopLyricsX==="number"? Math.round(us.desktopLyricsX):null),
-                       "desktopLyricsY":(typeof us.desktopLyricsY==="number"? Math.round(us.desktopLyricsY):null)});
+                       "desktopLyricsY":(typeof us.desktopLyricsY==="number"? Math.round(us.desktopLyricsY):null),
+                       /* 桌面悬浮歌词显示偏好: 缺失或非法时落哨兵值, 由读取侧回落到设计默认 */
+                       "desktopLyricsFontScale":(typeof us.desktopLyricsFontScale==="number"
+                                                 && us.desktopLyricsFontScale>0? us.desktopLyricsFontScale:0),
+                       "desktopLyricsColor":(typeof us.desktopLyricsColor==="string"? us.desktopLyricsColor:""),
+                       "desktopLyricsBgPercent":(typeof us.desktopLyricsBgPercent==="number"
+                                                 && us.desktopLyricsBgPercent>=0
+                                                 && us.desktopLyricsBgPercent<=100
+                                                 ? Math.round(us.desktopLyricsBgPercent):-1),
+                       "desktopLyricsLines":(us.desktopLyricsLines===2? 2:0),
+                       "desktopLyricsLocked":(us.desktopLyricsLocked===true)});
         }
         var ac=readPayload(storageDirPath,accountFileName);
         if(ac!==null) {
@@ -1458,7 +1475,16 @@ Item {
                                  ? uiState.shortcutKeys:{}),
                  /* 桌面悬浮歌词位置: 未设置时保持 null, 不能在这里丢掉 */
                  "desktopLyricsX":(typeof uiState.desktopLyricsX!=="number"? null:uiState.desktopLyricsX),
-                 "desktopLyricsY":(typeof uiState.desktopLyricsY!=="number"? null:uiState.desktopLyricsY)});
+                 "desktopLyricsY":(typeof uiState.desktopLyricsY!=="number"? null:uiState.desktopLyricsY),
+                 /* 桌面悬浮歌词显示偏好: 非法值回到"用设计默认值"的哨兵值 */
+                 "desktopLyricsFontScale":(typeof uiState.desktopLyricsFontScale!=="number"
+                                           || !(uiState.desktopLyricsFontScale>0)? 0:uiState.desktopLyricsFontScale),
+                 "desktopLyricsColor":(typeof uiState.desktopLyricsColor!=="string"
+                                       ? "":uiState.desktopLyricsColor),
+                 "desktopLyricsBgPercent":(typeof uiState.desktopLyricsBgPercent!=="number"
+                                           ? -1:uiState.desktopLyricsBgPercent),
+                 "desktopLyricsLines":(uiState.desktopLyricsLines===2? 2:0),
+                 "desktopLyricsLocked":(uiState.desktopLyricsLocked===true)});
         for(var k in overrides) {
             st[k]=overrides[k];
         }
@@ -1678,6 +1704,91 @@ Item {
         var f=String(family===undefined || family===null? "":family);
         Assist.dlog("落盘","写入悬浮歌词字体: ",(f===""? "跟随系统":f));
         uiState=_uiStateWith({"desktopLyricsFontFamily":f});
+        return saveUIState();
+    }
+    /* 桌面悬浮歌词字号倍率: 未设置或非法时回落到设计默认值 */
+    function desktopLyricsFontScale() {
+        var v=uiState.desktopLyricsFontScale;
+        if(typeof v!=="number" || !(v>0)) {
+            return Define.desktopLyricsFontScaleDefault;
+        }
+        return v;
+    }
+    /* 写入桌面悬浮歌词字号倍率: 限制在候选档位内, 非法值回落到默认值 */
+    function setDesktopLyricsFontScale(scale) {
+        var v=Number(scale);
+        var opts=Define.desktopLyricsFontScaleOptions;
+        var ok=false;
+        for(var i=0;i<opts.length;i++) {
+            if(Math.abs(Number(opts[i])-v)<0.001) {
+                v=Number(opts[i]);
+                ok=true;
+                break;
+            }
+        }
+        if(!ok) {
+            v=Define.desktopLyricsFontScaleDefault;
+        }
+        Assist.dlog("落盘","写入悬浮歌词字号倍率: ",v);
+        uiState=_uiStateWith({"desktopLyricsFontScale":v});
+        return saveUIState();
+    }
+    /* 桌面悬浮歌词颜色: 空串表示跟随歌词页的当前行颜色 */
+    function desktopLyricsColor() {
+        return (typeof uiState.desktopLyricsColor==="string"? uiState.desktopLyricsColor:"");
+    }
+    /* 写入桌面悬浮歌词颜色 */
+    function setDesktopLyricsColor(color) {
+        var c=String(color===undefined || color===null? "":color);
+        Assist.dlog("落盘","写入悬浮歌词颜色: ",(c===""? "跟随歌词页":c));
+        uiState=_uiStateWith({"desktopLyricsColor":c});
+        return saveUIState();
+    }
+    /* 桌面悬浮歌词底色不透明度(百分比): 未设置时用设计默认值 */
+    function desktopLyricsBgPercent() {
+        var v=uiState.desktopLyricsBgPercent;
+        if(typeof v!=="number" || v<0 || v>100) {
+            return Define.desktopLyricsBgPercentDefault;
+        }
+        return Math.round(v);
+    }
+    /* 写入桌面悬浮歌词底色不透明度: 超出 0 到 100 按边界夹取 */
+    function setDesktopLyricsBgPercent(percent) {
+        var v=Math.round(Number(percent));
+        if(!isFinite(v)) {
+            v=Define.desktopLyricsBgPercentDefault;
+        }
+        v=Math.max(0,Math.min(100,v));
+        Assist.dlog("落盘","写入悬浮歌词底色不透明度: ",v,"%");
+        uiState=_uiStateWith({"desktopLyricsBgPercent":v});
+        return saveUIState();
+    }
+    /* 桌面悬浮歌词行数: 只有 1 与 2 两档, 其余按单行处理 */
+    function desktopLyricsLines() {
+        return (uiState.desktopLyricsLines===2? 2:1);
+    }
+    /* 写入桌面悬浮歌词行数 */
+    function setDesktopLyricsLines(lines) {
+        var n=(Number(lines)===2? 2:1);
+        Assist.dlog("落盘","写入悬浮歌词行数: ",n);
+        uiState=_uiStateWith({"desktopLyricsLines":(n===2? 2:0)});
+        return saveUIState();
+    }
+    /* 桌面悬浮歌词是否锁定: 锁定时窗口鼠标穿透, 不能再拖动, 只能从托盘或设置页解锁 */
+    function desktopLyricsLocked() {
+        return (uiState.desktopLyricsLocked===true);
+    }
+    /* 写入桌面悬浮歌词锁定状态 */
+    function setDesktopLyricsLocked(on) {
+        var b=(on===true);
+        Assist.dlog("落盘","写入悬浮歌词锁定: ",b);
+        uiState=_uiStateWith({"desktopLyricsLocked":b});
+        return saveUIState();
+    }
+    /* 清空桌面悬浮歌词位置: 下一次打开回到默认位置 */
+    function clearDesktopLyricsPos() {
+        Assist.dlog("落盘","清空悬浮歌词位置");
+        uiState=_uiStateWith({"desktopLyricsX":null, "desktopLyricsY":null});
         return saveUIState();
     }
     /* 下载目录: 用户指定过目录时用指定的, 否则用存储目录下的默认目录;

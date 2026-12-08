@@ -135,9 +135,30 @@ Item {
     property int desktopLyricsWidth: 860;
     property int desktopLyricsHeight: 128;
     property int desktopLyricsBottomGap: 120;
-    /* 桌面悬浮歌词字号: 取歌词页基准字号的这个倍数(基准默认 16, 1.625 即 26),
-     * 因此跟随歌词页字号一起变; 窗口里只显示当前这一行 */
-    property real desktopLyricsFontScale: 1.625;
+    /* 桌面悬浮歌词字号: 取歌词页基准字号的倍数, 倍率可调, 因此仍跟随歌词页字号一起变;
+     * 基准默认 20 时 1.625 得到 33 像素, 候选见 desktopLyricsFontScaleOptions */
+    property real desktopLyricsFontScaleDefault: 1.625;
+    readonly property var desktopLyricsFontScaleOptions: [1.0,1.25,1.5,1.625,2.0,2.4];
+    /* 桌面悬浮歌词行数候选: 1 只显示当前行, 2 在当前行下方追加下一行做预告 */
+    readonly property var desktopLyricsLineOptions: [1,2];
+    /* 桌面悬浮歌词颜色候选: 空串表示跟随歌词页的当前行颜色,
+     * 其余为固定色值, 深色底上以浅色为主, 便于在任意壁纸上保持对比度 */
+    readonly property var desktopLyricsColorOptions:
+    ([
+        {"id": "", "label": "跟随歌词页"},
+        {"id": "#ffffff", "label": "白"},
+        {"id": "#00cc65", "label": "青"},
+        {"id": "#2f9cf4", "label": "蓝"},
+        {"id": "#e2568a", "label": "粉"},
+        {"id": "#e0a33c", "label": "金"},
+        {"id": "#ff8a3d", "label": "橙"}
+    ]);
+    /* 桌面悬浮歌词底色不透明度候选(百分比)与默认值: 0 为完全透明, 只剩文字与描边 */
+    readonly property var desktopLyricsBgPercentOptions: [0,30,50,72,90];
+    property int desktopLyricsBgPercentDefault: 72;
+    /* 双行时下一行的字号相对当前行的倍数, 以及两行之间的间距 */
+    property real desktopLyricsNextLineScale: 0.62;
+    property int desktopLyricsLineGap: 8;
     /* 桌面悬浮歌词拖动后的位置落盘防抖时长(毫秒): 拖动过程中不逐像素写盘 */
     property int desktopLyricsPosSaveDelayMs: 400;
     /* 就地二次确认的确认态时长(毫秒): 首击进入确认态, 此时长内再击才执行, 超时回归 */

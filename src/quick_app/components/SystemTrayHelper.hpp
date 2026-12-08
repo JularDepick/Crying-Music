@@ -55,6 +55,11 @@ public:
         m_desktopLyrics = m_menu->addAction(QStringLiteral("显示桌面歌词"));
         QObject::connect(m_desktopLyrics, &QAction::triggered,
                          this, &SystemTrayHelper::desktopLyricsRequested);
+        /* 锁定桌面歌词: 锁上后悬浮窗鼠标穿透, 不能再拖动, 这里是解锁的主要入口 */
+        m_desktopLyricsLock = m_menu->addAction(QStringLiteral("锁定桌面歌词"));
+        m_desktopLyricsLock->setCheckable(true);
+        QObject::connect(m_desktopLyricsLock, &QAction::triggered,
+                         this, &SystemTrayHelper::desktopLyricsLockRequested);
         m_windowAction = m_menu->addAction(QStringLiteral("显示主窗口"));
         QObject::connect(m_windowAction, &QAction::triggered, this, &SystemTrayHelper::toggleRequested);
         m_menu->addSeparator();
@@ -102,7 +107,7 @@ public:
      * 只改变化了的项, 避免菜单在展开时反复重排 */
     Q_INVOKABLE void syncMenu(const QString &trackText, bool playing, bool hasTrack,
                               bool liked, int playMode, bool windowShown,
-                              bool desktopLyricsShown) {
+                              bool desktopLyricsShown, bool desktopLyricsLocked) {
         const QString info = trackText.isEmpty() ? QStringLiteral("未在播放") : trackText;
         if (m_nowPlaying->text()!=info) {
             m_nowPlaying->setText(info);
@@ -127,6 +132,13 @@ public:
                                                        : QStringLiteral("显示桌面歌词");
         if (m_desktopLyrics->text()!=lyricsLabel) {
             m_desktopLyrics->setText(lyricsLabel);
+        }
+        /* 锁定项只在桌面歌词可见时可操作: 隐藏时锁上没有任何意义 */
+        if (m_desktopLyricsLock->isChecked()!=desktopLyricsLocked) {
+            m_desktopLyricsLock->setChecked(desktopLyricsLocked);
+        }
+        if (m_desktopLyricsLock->isEnabled()!=desktopLyricsShown) {
+            m_desktopLyricsLock->setEnabled(desktopLyricsShown);
         }
         const QString winLabel = windowShown ? QStringLiteral("隐藏主窗口")
                                              : QStringLiteral("显示主窗口");
@@ -155,6 +167,8 @@ signals:
     void likeRequested();
     /* 菜单选中桌面歌词: 界面据此切换悬浮歌词窗口 */
     void desktopLyricsRequested();
+    /* 菜单切换桌面歌词锁定: 界面据此改写窗口的鼠标穿透状态 */
+    void desktopLyricsLockRequested();
     /* 菜单选中退出: 界面据此结束进程 */
     void quitRequested();
 
@@ -168,6 +182,7 @@ private:
     QAction *m_next = nullptr;
     QAction *m_like = nullptr;
     QAction *m_desktopLyrics = nullptr;
+    QAction *m_desktopLyricsLock = nullptr;
     QAction *m_windowAction = nullptr;
     QList<QAction *> m_orderActions;
 };

@@ -986,6 +986,10 @@ ApplicationWindow {
         function onDesktopLyricsRequested() {
             window.toggleDesktopLyrics();
         }
+        /* 托盘里的锁定开关: 锁上后悬浮窗鼠标穿透, 只能从这里或设置页解锁 */
+        function onDesktopLyricsLockRequested() {
+            window.setDesktopLyricsLocked(GlobalFileStorage.desktopLyricsLocked()!==true);
+        }
         function onQuitRequested() {
             /* 托盘退出不走窗口关闭, 还挂着的桌面歌词位置先补写一次再结束进程 */
             if(desktopLyricsPosTimer.running===true) {
@@ -1008,7 +1012,8 @@ ApplicationWindow {
         var liked=(hasTrack && GlobalFileStorage.isLiked(player.playingWhich)===true);
         SystemTray.syncMenu(info,(player.playing===true),hasTrack,liked,
                             (player.playMode===undefined? 1:player.playMode),
-                            (window.visible===true),(desktopLyrics.visible===true));
+                            (window.visible===true),(desktopLyrics.visible===true),
+                            (GlobalFileStorage.desktopLyricsLocked()===true));
     }
     /* 托盘里的喜欢开关: 与播放栏走同一个存储入口, 取反后立即回推菜单 */
     function toggleTrayLike() {
@@ -1727,6 +1732,8 @@ ApplicationWindow {
             }
             MainAreaSettingsPage {
                 id: mainArea_SettingsPage;
+                /* 桌面歌词分类要调用窗口的锁定, 位置复位与开关 */
+                theWindow: window;
                 anchors.fill: parent;
             }
             MainAreaThemePage {
@@ -2125,11 +2132,15 @@ ApplicationWindow {
     Window {
         id: desktopLyrics;
         width: Define.desktopLyricsWidth;
-        height: Define.desktopLyricsHeight;
+        /* 高度按内容自适应: 大字号与双行会超过单行基准高度, 由歌词栈决定下限是设计常量 */
+        height: Math.max(Define.desktopLyricsHeight,Math.round(lyricStack.implicitHeight)+48);
         visible: false;
         color: "transparent";
+        /* 锁定时加鼠标穿透: 悬停与点击都落到下层窗口, 只剩观看;
+         * 解锁入口在托盘菜单与设置页, 因此锁上之后本窗不必再接收输入 */
         flags: Qt.Window | Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint
-               | Qt.WindowDoesNotAcceptFocus;
+               | Qt.WindowDoesNotAcceptFocus
+               | (desktopLyrics.locked===true? Qt.WindowTransparentForInput:0);
         title: "桌面歌词";
         /* 不与主窗口建立 transient 关系: 声明在另一个窗口里的 Window 默认会成为它的
          * transient 子窗, 主窗口收起或最小化时子窗会被一并收走, 主窗口不显示时子窗
@@ -2138,13 +2149,29 @@ ApplicationWindow {
         /* 位置在每次打开时从界面偏好恢复, 拖动后写回; posTracking 置位前不写盘,
          * 避免初始化与恢复过程反复落盘 */
         property bool posTracking: false;
-        /* 字号跟随歌词页基准字号: 取基准字号乘当前行倍数 */
-        readonly property int fontSizeNow: Math.round(lyricsSubTab.baseFontSize
-                                                      * Define.desktopLyricsFontScale);
-        /* 当前行颜色跟随歌词页的取色, 但首档(未选色)是跟随主题图标色, 落在本窗的
-         * 半透明深色底上对比度不足, 因此未选色时改用白色 */
-        readonly property color lineColor: (GlobalFileStorage.lyricsTextColor()===""
-                                            ? "#FFFFFF":lyricsSubTab.currentLineColor);
+        /* 锁定状态: 与落盘偏好同源, flags 绑定它, 切换时由 setDesktopLyricsLocked 负责重建窗口 */
+        property bool locked: (GlobalFileStorage.desktopLyricsLocked()===true);
+        /* 显示偏好: 字号倍率, 行数, 颜色与底色都取自界面偏好, 设置页改动即时生效 */
+        readonly property int linesShown: GlobalFileStorage.desktopLyricsLines();
+        readonly property int bgPercent: GlobalFileStorage.desktopLyricsBgPercent();
+        readonly property color bgColor: Qt.rgba(0,0,0,Math.max(0,Math.min(100,bgPercent))/100);
+        /* 字号跟随歌词页基准字号: 取基准字号乘用户选定的倍率 */
+        readonly property int fontSizeNow: Math.max(12,Math.round(lyricsSubTab.baseFontSize
+                                                                  * GlobalFileStorage.desktopLyricsFontScale()));
+        /* 颜色: 用户选过固定色就用它, 未选色时跟随歌词页当前行颜色;
+         * 歌词页首档(未选色)是跟随主题图标色, 落在本窗的深色底上对比度不足, 这时改用白色 */
+        readonly property color lineColor: (GlobalFileStorage.desktopLyricsColor()!==""
+                                            ? GlobalFileStorage.desktopLyricsColor()
+                                            :(GlobalFileStorage.lyricsTextColor()===""
+                                              ? "#FFFFFF":lyricsSubTab.currentLineColor));
+        /* 双行模式下要预告的那一行: 首行歌词开始之前预告第 0 行, 其余情况预告当前行的下一行;
+         * 没有当前行(暂无歌词)时不预告, 只做整行显示, 不参与逐字进度 */
+        readonly property int nextLineIndex: (lyricsSubTab.currentLine<0? -1
+                                              :(beforeFirstLine===true? 0:lyricsSubTab.currentLine+1));
+        readonly property var nextLineNow: ((linesShown===2
+                                             && nextLineIndex>=0
+                                             && nextLineIndex<lyricsSubTab.lyricLines.length)
+                                            ? lyricsSubTab.lyricLines[nextLineIndex]:null);
         /* 只显示当前这一行: 行数组直接取歌词页解析出来的那一份 */
         readonly property var lineNow: ((lyricsSubTab.currentLine>=0
                                          && lyricsSubTab.currentLine<lyricsSubTab.lyricLines.length)
@@ -2167,102 +2194,125 @@ ApplicationWindow {
         Rectangle {
             anchors.fill: parent;
             radius: 12;
-            color: "#B8000000";
+            /* 底色不透明度由偏好决定, 0 为全透明, 只剩文字与描边 */
+            color: desktopLyrics.bgColor;
             border.color: "#26FFFFFF";
             border.width: 1;
-            /* 单行歌词视口: 文本不换行, 超出宽度时按进度水平滚动, 超出部分由这里裁掉 */
-            Item {
-                id: lyricViewport;
+            /* 歌词竖排: 当前行在上, 双行模式下补一行下一行做预告 */
+            Column {
+                id: lyricStack;
                 anchors.centerIn: parent;
                 width: parent.width-88;
-                height: Math.max(desktopLyrics.fontSizeNow*1.6,26);
-                clip: true;
-                /* 水平偏移: 0 为行首, 负值向左滚 */
-                property real scrollX: 0;
-                /* 可滚动余量: 文本实际宽度减去视口宽度 */
-                readonly property real overflowPx: Math.max(0,lyricLine.contentWidth-width);
-                LyricsSungText {
-                    id: lyricLine;
-                    x: lyricViewport.scrollX;
-                    y: (parent.height-height)/2;
-                    width: lyricViewport.width;
-                    /* 单行显示: 不换行, 宽度不足时靠滚动跟上 */
-                    wrapMode: Text.NoWrap;
-                    /* 第一行歌词开始之前显示 歌名-歌手, 让悬浮窗不至于提前顶着第一句歌词 */
-                    text: (desktopLyrics.beforeFirstLine===true
-                           ? desktopLyrics.openingText()
-                           :(desktopLyrics.lineNow===null? "暂无歌词"
-                                                         :String(desktopLyrics.lineNow["text"])));
-                    pixelSize: desktopLyrics.fontSizeNow;
-                    family: Define.desktopLyricsFontFamilyResolved;
-                    bold: true;
-                    baseColor: (desktopLyrics.lineNow===null? "#99FFFFFF":desktopLyrics.lineColor);
-                    sungColor: Define.choseCyanColor;
-                    progressEnabled: (desktopLyrics.lineNow!==null && desktopLyrics.beforeFirstLine!==true);
-                    /* 断行与遮罩由组件自己算, 这里只注入数据与进度 */
-                    measurer: lyricsSubTab;
-                    lineData: desktopLyrics.lineNow;
-                    isCurrent: (desktopLyrics.lineNow!==null);
-                    currentWord: lyricsSubTab.currentWord;
-                    wordProgress: lyricsSubTab.wordProgress;
-                    /* 换行与换歌时把水平偏移复位: 上一行滚出的位移不能带到新的一行 */
-                    onTextChanged: {
-                        lyricViewport.scrollX=0;
+                spacing: Define.desktopLyricsLineGap;
+                /* 单行歌词视口: 文本不换行, 超出宽度时按进度水平滚动, 超出部分由这里裁掉 */
+                Item {
+                    id: lyricViewport;
+                    width: lyricStack.width;
+                    height: Math.max(desktopLyrics.fontSizeNow*1.6,26);
+                    clip: true;
+                    /* 水平偏移: 0 为行首, 负值向左滚 */
+                    property real scrollX: 0;
+                    /* 可滚动余量: 文本实际宽度减去视口宽度 */
+                    readonly property real overflowPx: Math.max(0,lyricLine.contentWidth-width);
+                    LyricsSungText {
+                        id: lyricLine;
+                        x: lyricViewport.scrollX;
+                        y: (parent.height-height)/2;
+                        width: lyricViewport.width;
+                        /* 单行显示: 不换行, 宽度不足时靠滚动跟上 */
+                        wrapMode: Text.NoWrap;
+                        /* 第一行歌词开始之前显示 歌名-歌手, 让悬浮窗不至于提前顶着第一句歌词 */
+                        text: (desktopLyrics.beforeFirstLine===true
+                               ? desktopLyrics.openingText()
+                               :(desktopLyrics.lineNow===null? "暂无歌词"
+                                                             :String(desktopLyrics.lineNow["text"])));
+                        pixelSize: desktopLyrics.fontSizeNow;
+                        family: Define.desktopLyricsFontFamilyResolved;
+                        bold: true;
+                        baseColor: (desktopLyrics.lineNow===null? "#99FFFFFF":desktopLyrics.lineColor);
+                        sungColor: Define.choseCyanColor;
+                        progressEnabled: (desktopLyrics.lineNow!==null && desktopLyrics.beforeFirstLine!==true);
+                        /* 断行与遮罩由组件自己算, 这里只注入数据与进度 */
+                        measurer: lyricsSubTab;
+                        lineData: desktopLyrics.lineNow;
+                        isCurrent: (desktopLyrics.lineNow!==null);
+                        currentWord: lyricsSubTab.currentWord;
+                        wordProgress: lyricsSubTab.wordProgress;
+                        /* 换行与换歌时把水平偏移复位: 上一行滚出的位移不能带到新的一行 */
+                        onTextChanged: {
+                            lyricViewport.scrollX=0;
+                        }
+                    }
+                    /* 滚动推进用节拍而不是绑定: 逐字测量会写共享度量对象, 绑定里推进会互相触发;
+                     * 文本已经不需要滚动时也推一拍, 把残留的水平位移清掉 */
+                    Timer {
+                        interval: 40;
+                        repeat: true;
+                        running: (desktopLyrics.visible===true
+                                  && (lyricViewport.overflowPx>0 || lyricViewport.scrollX!==0));
+                        onTriggered: {
+                            lyricViewport.updateScroll();
+                        }
+                    }
+                    /* 增强歌词按已唱到的像素位置跟随, 普通歌词按这一行的时间进度平滑推进 */
+                    function updateScroll() {
+                        var overflow=overflowPx;
+                        if(overflow<=0) {
+                            scrollX=0;
+                            return;
+                        }
+                        var target=0;
+                        var mask=(lyricLine.maskGeom===null? null:lyricLine.maskGeom);
+                        if(lyricsSubTab.enhancedOn===true && mask!==null && mask["ready"]===true) {
+                            target=Number(mask["width"])-width*0.45;
+                        } else {
+                            var t0=(desktopLyrics.lineNow===null? -1:Number(desktopLyrics.lineNow["t"]));
+                            var idx=lyricsSubTab.currentLine;
+                            var t1=t0+1;
+                            if(idx>=0 && idx+1<lyricsSubTab.lyricLines.length) {
+                                t1=Number(lyricsSubTab.lyricLines[idx+1]["t"]);
+                            }
+                            var sec=0;
+                            if(lyricsSubTab.thePlayerBar!==null && lyricsSubTab.thePlayerBar!==undefined) {
+                                /* 行判定用的是加过偏移的时间, 这里必须同一口径, 否则调过偏移后
+                                 * 水平滚动与高亮的行会错开 */
+                                sec=Number(lyricsSubTab.thePlayerBar.positionSec)
+                                    +lyricsSubTab.lyricsOffsetMs/1000;
+                            }
+                            var f=(t0>=0 && t1>t0? (sec-t0)/(t1-t0):0);
+                            if(!(f>=0)) {
+                                f=0;
+                            }
+                            if(f>1) {
+                                f=1;
+                            }
+                            target=overflow*f;
+                        }
+                        if(!(target>=0)) {
+                            target=0;
+                        }
+                        if(target>overflow) {
+                            target=overflow;
+                        }
+                        scrollX=-target;
                     }
                 }
-                /* 滚动推进用节拍而不是绑定: 逐字测量会写共享度量对象, 绑定里推进会互相触发;
-                 * 文本已经不需要滚动时也推一拍, 把残留的水平位移清掉 */
-                Timer {
-                    interval: 40;
-                    repeat: true;
-                    running: (desktopLyrics.visible===true
-                              && (lyricViewport.overflowPx>0 || lyricViewport.scrollX!==0));
-                    onTriggered: {
-                        lyricViewport.updateScroll();
-                    }
-                }
-                /* 增强歌词按已唱到的像素位置跟随, 普通歌词按这一行的时间进度平滑推进 */
-                function updateScroll() {
-                    var overflow=overflowPx;
-                    if(overflow<=0) {
-                        scrollX=0;
-                        return;
-                    }
-                    var target=0;
-                    var mask=(lyricLine.maskGeom===null? null:lyricLine.maskGeom);
-                    if(lyricsSubTab.enhancedOn===true && mask!==null && mask["ready"]===true) {
-                        target=Number(mask["width"])-width*0.45;
-                    } else {
-                        var t0=(desktopLyrics.lineNow===null? -1:Number(desktopLyrics.lineNow["t"]));
-                        var idx=lyricsSubTab.currentLine;
-                        var t1=t0+1;
-                        if(idx>=0 && idx+1<lyricsSubTab.lyricLines.length) {
-                            t1=Number(lyricsSubTab.lyricLines[idx+1]["t"]);
-                        }
-                        var sec=0;
-                        if(lyricsSubTab.thePlayerBar!==null && lyricsSubTab.thePlayerBar!==undefined) {
-                            /* 行判定用的是加过偏移的时间, 这里必须同一口径, 否则调过偏移后
-                             * 水平滚动与高亮的行会错开 */
-                            sec=Number(lyricsSubTab.thePlayerBar.positionSec)
-                                +lyricsSubTab.lyricsOffsetMs/1000;
-                        }
-                        var f=(t0>=0 && t1>t0? (sec-t0)/(t1-t0):0);
-                        if(!(f>=0)) {
-                            f=0;
-                        }
-                        if(f>1) {
-                            f=1;
-                        }
-                        target=overflow*f;
-                    }
-                    if(!(target>=0)) {
-                        target=0;
-                    }
-                    if(target>overflow) {
-                        target=overflow;
-                    }
-                    scrollX=-target;
-                }
+                /* 下一行预告: 双行模式才有, 只做整行显示, 不参与逐字进度与水平滚动 */
+                Text {
+                id: nextLineText;
+                width: lyricStack.width;
+                visible: (desktopLyrics.nextLineNow!==null);
+                text: (desktopLyrics.nextLineNow===null? "":String(desktopLyrics.nextLineNow["text"]));
+                horizontalAlignment: Text.AlignHCenter;
+                elide: Text.ElideRight;
+                wrapMode: Text.NoWrap;
+                color: Qt.rgba(desktopLyrics.lineColor.r,desktopLyrics.lineColor.g,
+                               desktopLyrics.lineColor.b,0.55);
+                font.pixelSize: Math.max(10,Math.round(desktopLyrics.fontSizeNow
+                                                       * Define.desktopLyricsNextLineScale));
+                font.family: Define.desktopLyricsFontFamilyResolved;
+                font.bold: true;
+            }
             }
         }
         /* 自绘拖动: 系统移动无法在拖动过程中夹取位置, 这里按"全局指针位移"移动窗口,
@@ -2271,21 +2321,33 @@ ApplicationWindow {
         MouseArea {
             id: desktopLyricsDrag;
             anchors.fill: parent;
-            acceptedButtons: Qt.LeftButton;
+            /* 左键拖动, 右键打开桌面歌词的设置分类; 锁定时本窗不再接收输入 */
+            acceptedButtons: (Qt.LeftButton | Qt.RightButton);
             /* 整块可拖动: 指针给移动光标, 用户不必猜哪里能拖 */
             cursorShape: Qt.SizeAllCursor;
+            onClicked: (mouse)=> {
+                if(mouse.button===Qt.RightButton) {
+                    window.openDesktopLyricsSettings();
+                }
+            }
             property real grabGlobalX: 0;
             property real grabGlobalY: 0;
             property real startX: 0;
             property real startY: 0;
+            /* 只让左键带出拖动: 右键用于打开设置, 不应该顺带把窗口挪走 */
+            property int dragButton: Qt.NoButton;
             onPressed: (mouse)=> {
+                desktopLyricsDrag.dragButton=mouse.button;
                 desktopLyricsDrag.grabGlobalX=desktopLyrics.x+mouse.x;
                 desktopLyricsDrag.grabGlobalY=desktopLyrics.y+mouse.y;
                 desktopLyricsDrag.startX=desktopLyrics.x;
                 desktopLyricsDrag.startY=desktopLyrics.y;
             }
+            onReleased: {
+                desktopLyricsDrag.dragButton=Qt.NoButton;
+            }
             onPositionChanged: (mouse)=> {
-                if(pressed!==true) {
+                if(pressed!==true || desktopLyricsDrag.dragButton!==Qt.LeftButton) {
                     return;
                 }
                 var gx=desktopLyrics.x+mouse.x;
@@ -2444,6 +2506,62 @@ ApplicationWindow {
         }
         Assist.dlog("界面","桌面歌词: ",(desktopLyrics.visible? "开":"关"));
         window.syncTrayMenu();
+    }
+    /* 桌面悬浮歌词锁定: 锁上即鼠标穿透, 本窗不再接收输入, 解锁入口在托盘菜单与设置页。
+     * 改 flags 会让 Qt 重建原生窗口, 因此先隐藏并记住位置, 重建后再重新显示 */
+    function setDesktopLyricsLocked(on) {
+        var locked=(on===true);
+        if(desktopLyrics.locked===locked) {
+            return true;
+        }
+        var shown=(desktopLyrics.visible===true);
+        var oldX=desktopLyrics.x;
+        var oldY=desktopLyrics.y;
+        if(shown===true) {
+            if(desktopLyricsPosTimer.running===true) {
+                desktopLyricsPosTimer.stop();
+            }
+            window.saveDesktopLyricsPos();
+            desktopLyrics.visible=false;
+        }
+        GlobalFileStorage.setDesktopLyricsLocked(locked);
+        desktopLyrics.locked=locked;
+        if(shown===true) {
+            /* 重建后补一次显示: 位置按重建前的坐标回填, 再夹一次保证在屏内 */
+            Qt.callLater(function() {
+                desktopLyrics.x=oldX;
+                desktopLyrics.y=oldY;
+                desktopLyrics.show();
+                window.clampDesktopLyricsToScreen();
+            });
+        }
+        Assist.dlog("界面","桌面歌词锁定: ",locked);
+        window.syncTrayMenu();
+        return true;
+    }
+    /* 桌面悬浮歌词位置复位: 回到当前屏幕底部居中并立即落盘 */
+    function resetDesktopLyricsPos() {
+        if(window.placeDesktopLyrics()!==true) {
+            return false;
+        }
+        if(desktopLyrics.visible===true) {
+            desktopLyrics.posTracking=true;
+        }
+        return window.saveDesktopLyricsPos();
+    }
+    /* 打开设置页的桌面歌词分类: 悬浮窗右键的快捷入口 */
+    function openDesktopLyricsSettings() {
+        if(mainArea_SettingsPage===null || mainArea_SettingsPage===undefined) {
+            return false;
+        }
+        mainArea.jump2(mainArea_SettingsPage);
+        mainArea_SettingsPage.setTab("desktopLyrics");
+        if(window.visible!==true) {
+            window.visible=true;
+            window.raise();
+            window.requestActivate();
+        }
+        return true;
     }
     Component.onDestruction: {
         /* 退出前把当前播放进度与全部数据落盘 */
