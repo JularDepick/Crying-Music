@@ -2398,7 +2398,13 @@ ApplicationWindow {
      * 多屏时 x/y 必须带上屏幕原点, 与屏外回退的绝对坐标口径一致, 否则会落回主屏 */
     function placeDesktopLyrics() {
         var s=desktopLyrics.screen;
+        /* 窗口尚未显示过时不一定拿得到所在屏幕, 退回第一块屏幕,
+         * 否则设置页的位置复位在窗口关闭时无处可落 */
         if(s===null || s===undefined) {
+            var list=Qt.application.screens;
+            s=(list===undefined || list===null || list.length<=0? null:list[0]);
+        }
+        if(s===null) {
             return false;
         }
         desktopLyrics.x=Math.round(s.x+(s.width-desktopLyrics.width)/2);
