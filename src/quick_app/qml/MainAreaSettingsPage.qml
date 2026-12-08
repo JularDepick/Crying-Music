@@ -806,9 +806,10 @@ MainAreaFatherPage {
             }
             Text {
                 color: Define.forbdDarkColor;
-                text: "基准字号取自歌词页, 当前为 "+(Define.lyricsFontSizeDefault)+" 像素基准, "
-                      +"实际字号约 "+Math.round(GlobalFileStorage.lyricsFontSize()
-                                                 *GlobalFileStorage.desktopLyricsFontScale())+" 像素";
+                /* 基准与档位都实时取自偏好, 改歌词页字号后这段提示跟着变 */
+                text: "基准字号取自歌词页, 当前基准 "+GlobalFileStorage.lyricsFontSize()+" 像素, "
+                      +"选中的倍率折算为 "+Math.round(GlobalFileStorage.lyricsFontSize()
+                                                     *GlobalFileStorage.desktopLyricsFontScale())+" 像素";
                 font.pixelSize: 13;
                 font.weight: 400;
                 width: parent.width;
