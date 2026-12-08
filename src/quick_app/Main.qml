@@ -987,6 +987,11 @@ ApplicationWindow {
             window.toggleDesktopLyrics();
         }
         function onQuitRequested() {
+            /* 托盘退出不走窗口关闭, 还挂着的桌面歌词位置先补写一次再结束进程 */
+            if(desktopLyricsPosTimer.running===true) {
+                desktopLyricsPosTimer.stop();
+                window.saveDesktopLyricsPos();
+            }
             Qt.exit(0);
         }
     }
@@ -2115,15 +2120,21 @@ ApplicationWindow {
     }
     /* 桌面悬浮歌词: 独立窗口, 无边框置顶且不进任务栏, 由播放栏的歌词卡片按钮开关.
      * 歌词解析与当前行判定直接复用歌词页那一份状态, 因此打开时不必另起一套解析,
-     * 换歌, 调偏移与切歌词档位都会跟着同步 */
+     * 换歌, 调偏移与切歌词档位都会跟着同步.
+     * 不接管焦点: 点本窗拖动时主窗口不失活, 主窗口的全局快捷键与已展开的弹层都不被打断 */
     Window {
         id: desktopLyrics;
         width: Define.desktopLyricsWidth;
         height: Define.desktopLyricsHeight;
         visible: false;
         color: "transparent";
-        flags: Qt.Window | Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint;
+        flags: Qt.Window | Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint
+               | Qt.WindowDoesNotAcceptFocus;
         title: "桌面歌词";
+        /* 不与主窗口建立 transient 关系: 声明在另一个窗口里的 Window 默认会成为它的
+         * transient 子窗, 主窗口收起或最小化时子窗会被一并收走, 主窗口不显示时子窗
+         * 即便 visible 为真也不会出现; 悬浮歌词要独立于主窗口的显隐, 这里显式置空 */
+        transientParent: null;
         /* 位置在每次打开时从界面偏好恢复, 拖动后写回; posTracking 置位前不写盘,
          * 避免初始化与恢复过程反复落盘 */
         property bool posTracking: false;
@@ -2138,8 +2149,12 @@ ApplicationWindow {
         readonly property var lineNow: ((lyricsSubTab.currentLine>=0
                                          && lyricsSubTab.currentLine<lyricsSubTab.lyricLines.length)
                                         ? lyricsSubTab.lyricLines[lyricsSubTab.currentLine]:null);
-        /* 第一行歌词开始之前: 窗口显示 歌名-歌手 而不是提前顶着第一句 */
-        readonly property bool beforeFirstLine: lyricsSubTab.beforeFirstLine;
+        /* 第一行歌词开始之前: 窗口显示 歌名-歌手 而不是提前顶着第一句.
+         * 无时间戳的普通文本与"暂无歌词"占位没有"第一行之前"这一时段, 照常显示文本,
+         * 否则这类歌词会一直停在歌名上; 有带时间戳的行时歌词页把无时间戳的行排在末尾 */
+        readonly property bool beforeFirstLine: (lyricsSubTab.beforeFirstLine===true
+                                                 && lyricsSubTab.lyricLines.length>0
+                                                 && Number(lyricsSubTab.lyricLines[0]["t"])>=0);
         function openingText() {
             var song=String(lyricsSubTab.playingSongName);
             var singer=String(lyricsSubTab.playingSingerName);
@@ -2190,12 +2205,18 @@ ApplicationWindow {
                     isCurrent: (desktopLyrics.lineNow!==null);
                     currentWord: lyricsSubTab.currentWord;
                     wordProgress: lyricsSubTab.wordProgress;
+                    /* 换行与换歌时把水平偏移复位: 上一行滚出的位移不能带到新的一行 */
+                    onTextChanged: {
+                        lyricViewport.scrollX=0;
+                    }
                 }
-                /* 滚动推进用节拍而不是绑定: 逐字测量会写共享度量对象, 绑定里推进会互相触发 */
+                /* 滚动推进用节拍而不是绑定: 逐字测量会写共享度量对象, 绑定里推进会互相触发;
+                 * 文本已经不需要滚动时也推一拍, 把残留的水平位移清掉 */
                 Timer {
                     interval: 40;
                     repeat: true;
-                    running: (desktopLyrics.visible===true && lyricViewport.overflowPx>0);
+                    running: (desktopLyrics.visible===true
+                              && (lyricViewport.overflowPx>0 || lyricViewport.scrollX!==0));
                     onTriggered: {
                         lyricViewport.updateScroll();
                     }
@@ -2220,7 +2241,10 @@ ApplicationWindow {
                         }
                         var sec=0;
                         if(lyricsSubTab.thePlayerBar!==null && lyricsSubTab.thePlayerBar!==undefined) {
-                            sec=Number(lyricsSubTab.thePlayerBar.positionSec);
+                            /* 行判定用的是加过偏移的时间, 这里必须同一口径, 否则调过偏移后
+                             * 水平滚动与高亮的行会错开 */
+                            sec=Number(lyricsSubTab.thePlayerBar.positionSec)
+                                +lyricsSubTab.lyricsOffsetMs/1000;
                         }
                         var f=(t0>=0 && t1>t0? (sec-t0)/(t1-t0):0);
                         if(!(f>=0)) {
@@ -2248,6 +2272,8 @@ ApplicationWindow {
             id: desktopLyricsDrag;
             anchors.fill: parent;
             acceptedButtons: Qt.LeftButton;
+            /* 整块可拖动: 指针给移动光标, 用户不必猜哪里能拖 */
+            cursorShape: Qt.SizeAllCursor;
             property real grabGlobalX: 0;
             property real grabGlobalY: 0;
             property real startX: 0;
@@ -2308,6 +2334,8 @@ ApplicationWindow {
         }
         desktopLyrics.x=Math.round(s.x+(s.width-desktopLyrics.width)/2);
         desktopLyrics.y=Math.round(s.y+s.height-desktopLyrics.height-Define.desktopLyricsBottomGap);
+        /* 屏幕比窗口还窄或还矮时上面的默认位置会落到屏外, 先夹一次再交给调用方落盘 */
+        window.clampDesktopLyricsToScreen();
         return true;
     }
     /* 该点是否落在某块屏幕内: 显示器拔出后旧位置会落到屏外, 需要回退默认位置 */
@@ -2357,8 +2385,11 @@ ApplicationWindow {
         if(s===null) {
             return false;
         }
-        var x=Math.min(Math.max(nx,s.x),s.x+s.width-desktopLyrics.width);
-        var y=Math.min(Math.max(ny,s.y),s.y+s.height-desktopLyrics.height);
+        /* 屏幕比窗口还小时右下边界会落到屏幕左上角之外, 下界再夹一次, 保证不翻到屏外 */
+        var maxX=s.x+Math.max(0,s.width-desktopLyrics.width);
+        var maxY=s.y+Math.max(0,s.height-desktopLyrics.height);
+        var x=Math.min(Math.max(nx,s.x),maxX);
+        var y=Math.min(Math.max(ny,s.y),maxY);
         if(x===desktopLyrics.x && y===desktopLyrics.y) {
             return false;
         }

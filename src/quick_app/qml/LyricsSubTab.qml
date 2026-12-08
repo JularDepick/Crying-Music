@@ -1415,15 +1415,16 @@ Rectangle {
         root.anchorToCurrentLine();
         return true;
     }
-    /* 逐字进度的平滑节拍: 只在增强歌词与当前行就绪且正在播放时跑 */
+    /* 逐字进度的平滑节拍: 只在增强歌词与当前行就绪且正在播放时跑;
+     * 播放状态取自注入的播放器, 播放栏本身没有这一项 */
     Timer {
         id: wordTimer;
         interval: 33;
         repeat: true;
         running: ((root.visible===true || root.desktopLyricsShown===true)
                   && root.enhancedOn===true && root.currentLine>=0
-                  && root.currentWord>=0 && root.thePlayerBar!==null
-                  && root.thePlayerBar.playing===true);
+                  && root.currentWord>=0 && root.thePlayer!==null
+                  && root.thePlayer.playing===true);
         onTriggered: {
             root.tickWordProgress();
         }
