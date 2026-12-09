@@ -42,6 +42,28 @@ const stopStore = store.subscribe(() => {
   }
 });
 
+/* 曲库状态切片: 加载失败时列表要给出提示与重试入口, 口径与首页空态一致 */
+const catalog = shallowRef({ fetching: online.fetching, loadState: online.loadState });
+const syncCatalog = () => {
+  const now = catalog.value;
+  if (now.fetching !== online.fetching || now.loadState !== online.loadState) {
+    catalog.value = { fetching: online.fetching, loadState: online.loadState };
+  }
+};
+const stopOnline = online.subscribe(syncCatalog);
+
+const failed = computed(() => catalog.value.loadState === 3);
+const emptyTip = computed(() => {
+  if (failed.value) {
+    return "在线曲库加载失败, 点击重试";
+  }
+  /* 曲库未就绪时列表本就可能是空的, 直接说加载中, 不与真的没有歌曲混为一谈 */
+  return catalog.value.loadState === 2 ? "暂无歌曲" : "正在加载在线曲库...";
+});
+const retryCatalog = () => {
+  store.refreshCatalog();
+};
+
 const scrollRef = ref<HTMLElement | null>(null);
 const scrollTop = ref(0);
 const viewHeight = ref(0);
@@ -66,10 +88,12 @@ const consumeLocate = () => {
   store.clearLocate();
 };
 
-/* 换列表或换页时撤销上一份列表排队中的封面请求, 不让旧请求继续占用并发额度;
+/* 换列表或换页时清掉没人再等的封面请求:
+ * 每个使用者自己的引用在 useCover 卸载时已经释放, 这里只撤无人持有的残项,
+ * 不会把播放条或面板仍在用的同名封面一起取消;
  * 只能在 beforeUnmount 调用: unmounted 在 post 队列里, 那时新页已挂载并入队, 会连带撤掉新页的请求 */
 const releaseQueuedCovers = () => {
-  online.releaseIdleCovers();
+  online.releaseUnownedCovers();
 };
 
 onMounted(() => {
@@ -94,6 +118,7 @@ onUnmounted(() => {
   observer?.disconnect();
   observer = null;
   stopStore();
+  stopOnline();
 });
 
 const onScroll = () => {
@@ -131,7 +156,7 @@ const backToTop = () => {
 <template>
   <div :class="styles.listArea">
     <div :class="styles.listScroll" ref="scrollRef" @scroll="onScroll">
-      <div v-if="entries.length === 0" :class="styles.empty">暂无歌曲</div>
+      <div v-if="entries.length === 0 && !failed" :class="styles.empty">{{ emptyTip }}</div>
       <SongRow
         v-for="(entry, index) in entries"
         :key="entry.key"
@@ -146,6 +171,17 @@ const backToTop = () => {
       <div v-if="hasLocate" :class="styles.footer">
         {{ entries.length > 0 ? "共命中 " + entries.length + " 条" : "没有匹配的歌曲" }}
       </div>
+    </div>
+    <div
+      v-if="entries.length === 0 && failed"
+      :class="[styles.emptyTip, styles.emptyTipClickable]"
+      role="button"
+      tabindex="0"
+      @click="retryCatalog"
+      @keydown.enter.prevent="retryCatalog"
+      @keydown.space.prevent="retryCatalog"
+    >
+      {{ emptyTip }}
     </div>
     <ScrollBar :target-ref="scrollRef" :deps="[entries.length]" />
     <div :class="styles.jumpColumn">

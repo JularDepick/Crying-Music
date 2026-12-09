@@ -2,6 +2,7 @@
 /* 我的喜欢与最近播放: 数据源与批量动作不同, 其余结构一致, 合并为一份实现 */
 import { computed, onUnmounted, shallowRef } from "vue";
 import { useApp } from "@/composables/useApp";
+import { online } from "@/lib/online";
 import type { SortState } from "@/lib/store";
 import type { PageId } from "@/lib/types";
 import styles from "./list.module.css";
@@ -14,14 +15,17 @@ const { store } = useApp();
 const listId = computed(() => (props.kind === "liked" ? "likedlist" : "recentlist"));
 const page = computed<PageId>(() => (props.kind === "liked" ? "likedlist" : "recentlist"));
 
-/* 列表依赖: 持久列表, 勾选集合与批量开关;
- * 直接订阅 store 取切片, 播放进度变化不会重建整份列表 */
+/* 列表依赖: 曲库行, 持久列表, 勾选集合与批量开关;
+ * 条目由曲库行构造, 曲库未到位时 store 只能给出文件名兜底条目,
+ * 因此 rows 必须进切片比较: 曲库到位或后台刷新换了行就重建一次;
+ * 只比 rows 的引用, 播放进度与封面到货都不会触发重建 */
 const EMPTY_SORT: SortState = { key: "", asc: true, step: -1 };
 
 const pickDeps = () => {
   const one = store.getSnapshot();
   const id = listId.value;
   return {
+    rows: online.rows,
     liked: one.liked,
     recent: one.recent,
     checked: one.checked,
@@ -36,6 +40,7 @@ const sync = () => {
   const next = pickDeps();
   const now = deps.value;
   if (
+    now.rows !== next.rows ||
     now.liked !== next.liked ||
     now.recent !== next.recent ||
     now.checked !== next.checked ||
@@ -47,7 +52,12 @@ const sync = () => {
 };
 
 const stopStore = store.subscribe(sync);
-onUnmounted(stopStore);
+/* 曲库换行时会先在 online 侧通知, 这里再订阅一次保证不漏 */
+const stopOnline = online.subscribe(sync);
+onUnmounted(() => {
+  stopStore();
+  stopOnline();
+});
 
 const entries = computed(() => {
   deps.value;

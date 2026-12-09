@@ -129,7 +129,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   /* 切页时撤销上一页仍在排队的封面请求, 避免队列继续排空;
    * 放在 beforeUnmount: unmounted 在 post 队列里, 那时新页已挂载并入队 */
-  online.releaseIdleCovers();
+  releaseQueuedCovers();
 });
 onUnmounted(() => {
   observer?.disconnect();
@@ -149,6 +149,12 @@ const playingOutOfView = computed(
     playingIndex.value >= 0 &&
     (rowTop.value + rowPitch <= scrollTop.value || rowTop.value >= scrollTop.value + viewHeight.value)
 );
+
+/* 切页清扫: 每个卡片自己的引用在 useCover 卸载时已经释放,
+ * 这里只清掉没人再等的排队请求, 不会连带取消播放条或面板仍在用的同名封面 */
+const releaseQueuedCovers = () => {
+  online.releaseUnownedCovers();
+};
 
 /* 消费定位请求: 按下标换算出卡片所在行与列, 把网格滚到该卡片居中并清空;
  * 行乘以行距, 列乘以卡片宽度加间距, 均以卡片中心对准视口中心;
