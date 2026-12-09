@@ -22,13 +22,32 @@ const LYRICS_BUDGET_BYTES = 4 * 1024 * 1024;
 const LYRICS_MAX_ENTRIES = 400;
 const SOURCE_COOLDOWN_MS = 45 * 1000;
 const MISS_COOLDOWN_MS = 30 * 1000;
-const MISS_LIMIT = 3;
 /* 增强歌词探测失败后的重试间隔: 只压住短时间内的重复探测, 不是永久放弃 */
 const ELRC_PROBE_COOLDOWN_MS = 60 * 1000;
 
 interface Src {
   b: string;
   e: string;
+}
+
+/* UTF-8 字节数: 歌词缓存按真实体积计预算, 不能用字符数代替 */
+function byteLengthOf(text: string): number {
+  let bytes = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff) {
+      /* 代理对表示一个补充平面字符, 占 4 字节, 跳过低位代理 */
+      bytes += 4;
+      i += 1;
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
 }
 
 export interface CoverMeta {
@@ -338,6 +357,10 @@ export class OnlineLibrary {
   private health = new Map<string, { fails: number; until: number }>();
   private coverMiss = new Map<string, { fails: number; until: number }>();
   private coverPending = new Map<string, Promise<string>>();
+  /* 封面使用者计数: 同一张封面可能同时被播放条与列表行需要, 撤销按计数递减 */
+  private coverRefs = new Map<string, number>();
+  /* 歌词清理轮次: 清理后旧的在途结果不再落回 */
+  private lyricsEpoch = 0;
   private lyricsText = new Map<string, string>();
   private lyricsMiss = new Map<string, { fails: number; until: number }>();
   private lyricsPending = new Map<string, Promise<string>>();
@@ -470,11 +493,40 @@ export class OnlineLibrary {
   }
 
   private setData(meta: unknown, manifest: unknown): void {
+    const nextRows = Array.isArray(manifest)
+      ? (manifest as OnlineRow[]).filter((one) => one && typeof one === "object")
+      : [];
     this.metaRaw = meta;
     this.metaGroups = parseGroups(meta);
     this.spec = parseOss(meta);
-    this.rows = Array.isArray(manifest) ? (manifest as OnlineRow[]).filter((one) => one && typeof one === "object") : [];
+    /* 轮询每次都会拿回同一份清单: 内容没变就不换数组身份,
+     * 否则首页与列表会每 30 秒全量重排一次 */
+    if (!this.sameRows(this.rows, nextRows)) {
+      this.rows = nextRows;
+    }
     this.notify();
+  }
+
+  /* 清单行身份比较: 行数与每行主文件名, 曲名, 歌手, 时长都一致即视为同一份;
+   * 只要有一处不同就换新数组, 由订阅方重建 */
+  private sameRows(left: OnlineRow[], right: OnlineRow[]): boolean {
+    if (left === right) {
+      return true;
+    }
+    if (left.length !== right.length) {
+      return false;
+    }
+    for (let i = 0; i < left.length; i += 1) {
+      const a = left[i] as unknown as Record<string, unknown>;
+      const b = right[i] as unknown as Record<string, unknown>;
+      if (a["fn"] !== b["fn"] || a["sn"] !== b["sn"] || a["dur"] !== b["dur"]) {
+        return false;
+      }
+      if (JSON.stringify(a["sgr"] ?? null) !== JSON.stringify(b["sgr"] ?? null)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   private async fetchMeta(): Promise<unknown | null> {
@@ -601,8 +653,29 @@ export class OnlineLibrary {
     }
     this.pollTimer = window.setTimeout(() => {
       this.pollTimer = null;
+      /* 页面不可见时不浪费流量与主线程: 回到前台由 visibilitychange 立刻补一次 */
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        this.schedulePoll();
+        return;
+      }
       void this.runFetch(true);
     }, design.onlineMetaPollMs);
+  }
+
+  /* 页面重新可见: 若轮询仍在等下一次, 立即补拉一次, 用户切回来就看到最新曲库 */
+  refreshWhenVisible(): void {
+    if (this.loadState !== 2) {
+      return;
+    }
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+      return;
+    }
+    if (this.pollTimer === null) {
+      return;
+    }
+    window.clearTimeout(this.pollTimer);
+    this.pollTimer = null;
+    void this.runFetch(true);
   }
 
   private clearRetry(): void {
@@ -797,8 +870,19 @@ export class OnlineLibrary {
     return this.enqueueCover(name, force, "visible");
   }
 
-  /* 撤销某个名称仍在排队的封面请求: 已在拉取的请求不受影响, 返回是否撤到 */
+  /* 撤销某个名称仍在排队的封面请求: 同一个名字可能被多处同时需要
+   * (播放条与列表行共用同一张封面), 按引用计数递减, 最后一个使用者离开才真正撤销;
+   * 已在拉取的请求不受影响, 返回是否真的撤掉 */
   releaseCover(name: string): boolean {
+    const refs = this.coverRefs.get(name);
+    if (refs === undefined) {
+      return false;
+    }
+    if (refs > 1) {
+      this.coverRefs.set(name, refs - 1);
+      return false;
+    }
+    this.coverRefs.delete(name);
     const index = this.coverQueue.findIndex((one) => one.name === name);
     if (index < 0) {
       return false;
@@ -808,14 +892,32 @@ export class OnlineLibrary {
     return true;
   }
 
-  /* 批量撤销仍在排队的背景请求: 切页或清缓存时调用, 返回撤销条数 */
+  /* 批量撤销仍在排队的背景请求: 切页或清缓存时调用, 返回撤销条数;
+   * 仍被使用者持有引用的不撤, 避免把别人正在等的封面一起取消 */
   releaseIdleCovers(): number {
     let count = 0;
     for (let i = this.coverQueue.length - 1; i >= 0; i -= 1) {
-      if (this.coverQueue[i].priority !== "idle") {
+      const one = this.coverQueue[i];
+      if (one.priority !== "idle" || (this.coverRefs.get(one.name) ?? 0) > 0) {
         continue;
       }
-      const [one] = this.coverQueue.splice(i, 1);
+      this.coverQueue.splice(i, 1);
+      one.deny();
+      count += 1;
+    }
+    return count;
+  }
+
+  /* 撤销所有已无人持有的排队请求(不论优先级): 页面卸载时调用最安全,
+   * 每个使用者自己的引用在 useCover 卸载时已经释放, 这里只清掉没人等的残项 */
+  releaseUnownedCovers(): number {
+    let count = 0;
+    for (let i = this.coverQueue.length - 1; i >= 0; i -= 1) {
+      const one = this.coverQueue[i];
+      if ((this.coverRefs.get(one.name) ?? 0) > 0) {
+        continue;
+      }
+      this.coverQueue.splice(i, 1);
       one.deny();
       count += 1;
     }
@@ -843,16 +945,21 @@ export class OnlineLibrary {
     }
     const pending = this.coverPending.get(name);
     if (pending !== undefined) {
-      /* 已排队时只提升优先级, 在途请求无法改档 */
+      /* 已排队时只提升优先级, 在途请求无法改档; 记一个引用, 撤销要等最后一个使用者 */
+      this.coverRefs.set(name, (this.coverRefs.get(name) ?? 0) + 1);
       this.promoteCover(name);
       return pending;
     }
+    /* 多次失败只限制冷却时长, 不做会话内永久拉黑: 网络恢复后下一次请求要能成功 */
     const miss = this.coverMiss.get(name);
-    if (miss !== undefined && (miss.until > Date.now() || miss.fails >= MISS_LIMIT)) {
+    if (miss !== undefined && miss.until > Date.now()) {
       return Promise.resolve("");
     }
+    this.coverRefs.set(name, (this.coverRefs.get(name) ?? 0) + 1);
     const task = this.limitedCover(name, force, priority).finally(() => {
       this.coverPending.delete(name);
+      /* 请求结束即清引用: 之后再有使用者是新的一次请求 */
+      this.coverRefs.delete(name);
     });
     this.coverPending.set(name, task);
     return task;
@@ -1100,6 +1207,9 @@ export class OnlineLibrary {
     this.lyricsText.clear();
     this.lyricsMiss.clear();
     this.elrcProbeMiss.clear();
+    /* 在途请求作废: 轮次号一变, 旧结果不再写回内存与磁盘, 避免刚清完又被旧响应填回 */
+    this.lyricsEpoch += 1;
+    this.lyricsPending.clear();
     /* 只删正文, 手动对齐的歌词偏移保留在索引里 */
     for (const [name, one] of Array.from(this.lyricsIndex.entries())) {
       if (one.offsetMs !== 0) {
@@ -1133,18 +1243,23 @@ export class OnlineLibrary {
     if (pending !== undefined) {
       return pending;
     }
+    /* 与封面同一口径: 只按冷却期限制, 冷却到期后允许重试 */
     const miss = this.lyricsMiss.get(key);
-    if (miss !== undefined && (miss.until > Date.now() || miss.fails >= MISS_LIMIT)) {
+    if (miss !== undefined && miss.until > Date.now()) {
       return "";
     }
-    const task = this.loadLyrics(lyricsName, enhanced).finally(() => {
-      this.lyricsPending.delete(key);
+    /* 记下发起时的清理轮次: 期间清过缓存的结果直接丢弃 */
+    const epoch = this.lyricsEpoch;
+    const task = this.loadLyrics(lyricsName, enhanced, epoch).finally(() => {
+      if (this.lyricsPending.get(key) === task) {
+        this.lyricsPending.delete(key);
+      }
     });
     this.lyricsPending.set(key, task);
     return task;
   }
 
-  private async loadLyrics(lyricsName: string, enhanced: boolean): Promise<string> {
+  private async loadLyrics(lyricsName: string, enhanced: boolean, epoch: number): Promise<string> {
     const tier: LyricsTier = enhanced ? "elrc" : "lrc";
     const cached = await this.cachedLyrics(lyricsName, tier);
     if (cached !== "") {
@@ -1158,6 +1273,10 @@ export class OnlineLibrary {
     if (tier === "elrc" && this.spec.elrcSrc.length > 0 && !this.elrcProbeCooling(this.lyricsCacheKey(lyricsName, "elrc"))) {
       const text = await this.fetchLyricsTier(this.spec.elrcSrc, base);
       if (text !== "") {
+        /* 期间清过缓存: 这份结果已经不该再写回 */
+        if (epoch !== this.lyricsEpoch) {
+          return "";
+        }
         await this.storeLyrics(lyricsName, "elrc", text);
         return text;
       }
@@ -1171,6 +1290,9 @@ export class OnlineLibrary {
     if (this.spec.lrcSrc.length > 0) {
       const text = await this.fetchLyricsTier(this.spec.lrcSrc, base);
       if (text !== "") {
+        if (epoch !== this.lyricsEpoch) {
+          return "";
+        }
         await this.storeLyrics(lyricsName, "lrc", text);
         return text;
       }
@@ -1294,7 +1416,7 @@ export class OnlineLibrary {
   private async storeLyrics(lyricsName: string, tier: LyricsTier, text: string): Promise<void> {
     const key = this.lyricsCacheKey(lyricsName, tier);
     this.lyricsText.set(key, text);
-    this.indexLyrics(lyricsName, tier, text.length);
+    this.indexLyrics(lyricsName, tier, byteLengthOf(text));
     await this.writeLyricsCache(key, text);
     await this.trimLyrics();
     this.notify();

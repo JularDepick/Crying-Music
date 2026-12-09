@@ -149,6 +149,8 @@ export class AppStore {
   private candidateIndex = 0;
   private restoring = false;
   private progressTimer: number | null = null;
+  /* 各存储键上次写入的文本: 用来跳过内容没变的重复写盘 */
+  private persisted = new Map<string, string>();
   private loadingTimer: number | null = null;
   private toastTimer: number | null = null;
   private catalogTimer: number | null = null;
@@ -186,7 +188,11 @@ export class AppStore {
   }
 
   private hydrate(): void {
-    const savedUi = readJson<Partial<UiState>>(STORAGE_KEYS.ui, {});
+    const savedUiRaw = readJson<unknown>(STORAGE_KEYS.ui, {});
+    const savedUi: Partial<UiState> =
+      savedUiRaw !== null && typeof savedUiRaw === "object" && !Array.isArray(savedUiRaw)
+        ? (savedUiRaw as Partial<UiState>)
+        : {};
     const ui: UiState = { ...defaultUi(), ...savedUi };
     if (presetById(ui.themeId) === null) {
       ui.themeId = defaultThemeId;
@@ -194,13 +200,35 @@ export class AppStore {
     if (!ROUTE_KEYS.includes(ui.page)) {
       ui.page = "home";
     }
-    ui.lyricsFontSize = clamp(Math.round(ui.lyricsFontSize), design.lyricsFontSizeMin, design.lyricsFontSizeMax);
+    /* 数字字段被写坏时会变 NaN: clamp 之后仍要保证是有限数, 否则字号一路传成 NaN */
+    const fontSize = Number(ui.lyricsFontSize);
+    ui.lyricsFontSize = clamp(
+      Number.isFinite(fontSize) ? Math.round(fontSize) : design.lyricsFontSizeDefault,
+      design.lyricsFontSizeMin,
+      design.lyricsFontSizeMax
+    );
     ui.lyricsAnchor = ui.lyricsAnchor > 0 && ui.lyricsAnchor < 1 ? ui.lyricsAnchor : 1 / 3;
-    ui.shortcuts = { ...design.shortcutKeys, ...ui.shortcuts };
+    /* 键位表必须是对象: 被写成字符串时展开会得到一堆单字符键 */
+    const savedKeys = ui.shortcuts;
+    ui.shortcuts = {
+      ...design.shortcutKeys,
+      ...(savedKeys !== null && typeof savedKeys === "object" && !Array.isArray(savedKeys) ? savedKeys : {})
+    };
 
-    const liked = readJson<string[]>(STORAGE_KEYS.liked, []).filter((one) => typeof one === "string" && isOnlineKey(one));
-    const recent = readJson<string[]>(STORAGE_KEYS.recent, []).filter((one) => typeof one === "string" && isOnlineKey(one));
-    const savedPlay = readJson<Record<string, unknown>>(STORAGE_KEYS.play, {});
+    /* 旧版本或被外部改坏的数据可能是对象或 null: 一律按空表处理, 不能让整站起不来 */
+    const likedRaw = readJson<unknown>(STORAGE_KEYS.liked, []);
+    const liked = (Array.isArray(likedRaw) ? likedRaw : []).filter(
+      (one): one is string => typeof one === "string" && isOnlineKey(one)
+    );
+    const recentRaw = readJson<unknown>(STORAGE_KEYS.recent, []);
+    const recent = (Array.isArray(recentRaw) ? recentRaw : []).filter(
+      (one): one is string => typeof one === "string" && isOnlineKey(one)
+    );
+    const savedPlayRaw = readJson<unknown>(STORAGE_KEYS.play, {});
+    const savedPlay: Record<string, unknown> =
+      savedPlayRaw !== null && typeof savedPlayRaw === "object" && !Array.isArray(savedPlayRaw)
+        ? (savedPlayRaw as Record<string, unknown>)
+        : {};
     const queue = Array.isArray(savedPlay.queue)
       ? (savedPlay.queue as unknown[]).map(normalizeEntry).filter((one): one is Entry => one !== null)
       : [];
@@ -300,11 +328,12 @@ export class AppStore {
     }, 250);
   }
 
+  /* 落盘: 只写内容真的变了的键. 播放中每 5 秒都会调用, 全量重写 4 个键没有必要 */
   persistNow(): void {
-    writeJson(STORAGE_KEYS.ui, this.state.ui);
-    writeJson(STORAGE_KEYS.liked, this.state.liked);
-    writeJson(STORAGE_KEYS.recent, this.state.recent);
-    writeJson(STORAGE_KEYS.play, {
+    this.persistKey("ui", this.state.ui);
+    this.persistKey("liked", this.state.liked);
+    this.persistKey("recent", this.state.recent);
+    this.persistKey("play", {
       queue: this.state.queue,
       currentKey: this.state.currentKey,
       playMode: this.state.playMode,
@@ -312,6 +341,20 @@ export class AppStore {
       volume: this.state.volume,
       lastVolume: this.state.lastVolume
     });
+  }
+
+  private persistKey(key: "ui" | "liked" | "recent" | "play", value: unknown): void {
+    let text: string;
+    try {
+      text = JSON.stringify(value);
+    } catch {
+      return;
+    }
+    if (this.persisted.get(key) === text) {
+      return;
+    }
+    this.persisted.set(key, text);
+    writeJson(STORAGE_KEYS[key], value);
   }
 
   /* 播放状态切换: 播放中启动定时落盘, 暂停或停下时清掉定时器并立即写一次 */
@@ -364,7 +407,10 @@ export class AppStore {
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") {
         this.flushNow();
+        return;
       }
+      /* 回到前台: 补一次曲库轮询, 后台期间是停摆的 */
+      online.refreshWhenVisible();
     });
   }
 
@@ -562,12 +608,20 @@ export class AppStore {
     return true;
   }
 
-  resetShortcutKey(action: string): void {
-    const shortcuts = { ...this.state.ui.shortcuts };
-    if (design.shortcutKeys[action]) {
-      shortcuts[action] = design.shortcutKeys[action];
+  /* 恢复默认键位: 与手动改键同一口径做冲突检测, 默认键已被别的动作占用时拒绝并返回 false */
+  resetShortcutKey(action: string): boolean {
+    const fallback = design.shortcutKeys[action];
+    if (fallback === undefined) {
+      return false;
     }
-    this.setUi({ shortcuts });
+    for (const [id, seq] of Object.entries(this.state.ui.shortcuts)) {
+      if (id !== action && seq === fallback) {
+        this.showToast("默认键位已被占用");
+        return false;
+      }
+    }
+    this.setUi({ shortcuts: { ...this.state.ui.shortcuts, [action]: fallback } });
+    return true;
   }
 
   setSettingsTab(tab: SettingsTab): void {
@@ -641,12 +695,18 @@ export class AppStore {
     }
   }
 
+  /* 刷新当前页: 曲库拉取是全站唯一的数据源, 任何页面点刷新都走它;
+   * 拉取是幂等方法, 在途时 refreshCatalog 自己会提示已有拉取在途 */
   refreshPage(): void {
-    if (this.state.page === "home") {
-      this.refreshCatalog();
-    } else {
-      this.bumpOnline();
+    if (this.state.page === "result") {
+      /* 结果页只重跑一次当前关键字的检索, 不重新拉曲库 */
+      const result = this.state.result;
+      if (result !== null) {
+        this.search(result.keyword);
+      }
+      return;
     }
+    this.refreshCatalog();
   }
 
   select(listId: string, key: string): void {
@@ -1057,7 +1117,11 @@ export class AppStore {
       history: onResult ? this.state.history : [...this.state.history, this.state.page],
       future: onResult ? this.state.future : [],
       page: "result",
-      selected: {}
+      /* 与页面跳转同一口径: 定位请求与批量勾选都属于上一页, 换页就清掉 */
+      locate: null,
+      selected: {},
+      checked: [],
+      batch: {}
     });
     return true;
   }
@@ -1167,9 +1231,5 @@ export class AppStore {
   }
 }
 
-const store = new AppStore();
-export const appStoreInstance = store;
-
-export function getStore(): AppStore {
-  return store;
-}
+/* 实例只由 composables/useApp 创建: 模块顶层再建一个会重复 hydrate,
+ * 重复订阅曲库并各起一套定时器与音频恢复, 两边还会互相覆盖落盘 */
