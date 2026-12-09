@@ -217,13 +217,13 @@ watch(tab, () => {
       <div ref="scrollRef" :class="settings.scroller">
         <div v-if="tab === 'lyrics'" :class="settings.section">
           <span :class="settings.label">歌词增强</span>
-          <Switch :checked="state.ui.lyricsEnhanced" @change="onEnhancedChange" />
+          <Switch :checked="state.ui.lyricsEnhanced" aria-label="歌词增强" @change="onEnhancedChange" />
           <p :class="settings.note">
             开启后优先取增强歌词, 当前行按词级时间戳逐字着色; 取不到增强歌词时自动退回普通歌词, 只剩行级高亮.
           </p>
 
           <span :class="settings.label">歌词页字体</span>
-          <Select :options="FONT_OPTIONS" :value="state.ui.lyricsFont" @change="onFontChange" />
+          <Select :options="FONT_OPTIONS" :value="state.ui.lyricsFont" aria-label="歌词页字体" @change="onFontChange" />
           <p :class="settings.note">只作用于全屏歌词页, 与界面字体相互独立.</p>
 
           <span :class="settings.label">歌词字号</span>
@@ -231,24 +231,24 @@ watch(tab, () => {
           <p :class="settings.note">歌词页内也可以用右键菜单随时调整字号, 当前行颜色与锚定位置.</p>
 
           <span :class="settings.label">封面缓存</span>
-          <Select :options="coverTtlOptions" :value="coverTtl" @change="onCoverTtlChange" />
+          <Select :options="coverTtlOptions" :value="coverTtl" aria-label="封面缓存时长" @change="onCoverTtlChange" />
           <p :class="settings.note">
             缓存生命周期在封面写入那一刻确定, 改档位只影响之后缓存的封面; 封面过期或坏图可以立即清理后重新下载.
           </p>
           <div :class="settings.cacheRow">
             <ConfirmButton label="立即清理" confirm-label="确认清理" :width="100" @confirm="onClearCovers" />
-            <span :class="settings.cacheStat">{{ coverUsageText }}</span>
+            <span :class="settings.cacheStat" role="status">{{ coverUsageText }}</span>
           </div>
 
           <span :class="settings.label">歌词缓存</span>
           <div :class="settings.cacheRow">
             <ConfirmButton label="立即清理" confirm-label="确认清理" :width="100" @confirm="onClearLyrics" />
-            <span :class="settings.cacheStat">{{ lyricsUsageText }}</span>
+            <span :class="settings.cacheStat" role="status">{{ lyricsUsageText }}</span>
           </div>
           <p :class="settings.note">
             增强与普通两档歌词各用各的缓存名, 超出 4MB 或 400 份时按最久未用淘汰; 清理只删本地正文, 手动调整的歌词偏移保留.
           </p>
-          <p :class="settings.note">{{ storageText }}</p>
+          <p :class="settings.note" role="status">{{ storageText }}</p>
         </div>
 
         <div v-else-if="tab === 'keys'" :class="settings.section">

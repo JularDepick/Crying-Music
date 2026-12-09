@@ -24,6 +24,15 @@
   transform: translate(0.5px, 0.5px);
 }
 
+/* 无外观按钮: 键盘可达但不显示按钮底色, 用于整块区域或透明热区 */
+.plainBtn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  cursor: pointer;
+}
+
 .pill {
   display: inline-flex;
   align-items: center;
@@ -52,11 +61,6 @@
 .pill:disabled {
   opacity: 0.5;
   cursor: default;
-}
-
-.pillWarn {
-  color: var(--warn-red);
-  border: 1px solid var(--warn-red);
 }
 
 .tab {
@@ -247,6 +251,12 @@
   cursor: pointer;
   touch-action: none;
   outline: none;
+}
+
+/* 焦点环与全局按钮一致, 描边不占布局尺寸 */
+.slider:focus-visible {
+  outline: 1px solid var(--chose-cyan-color);
+  outline-offset: 2px;
 }
 
 .sliderTrack {

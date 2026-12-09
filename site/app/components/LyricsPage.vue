@@ -2,6 +2,7 @@
 /* 全屏歌词页: 封面, 可锚定的歌词列, 逐字进度, 右键调节菜单, 淡出的播放条与播放列表面板 */
 import {
   computed,
+  nextTick,
   onMounted,
   onUnmounted,
   ref,
@@ -18,6 +19,7 @@ import { useApp } from "@/composables/useApp";
 import { useCover } from "@/composables/useCover";
 import { useLyrics } from "@/composables/useLyrics";
 import styles from "./lyrics.module.css";
+import ui from "./ui.module.css";
 
 const emit = defineEmits<{ close: [] }>();
 const { state, store } = useApp();
@@ -42,6 +44,8 @@ const viewRef = ref<HTMLDivElement | null>(null);
 const barRef = ref<HTMLDivElement | null>(null);
 const panelRef = ref<HTMLDivElement | null>(null);
 const menuRef = ref<HTMLDivElement | null>(null);
+/* 歌词设置入口: 右键菜单的键盘替代入口, 关闭菜单时焦点回到它 */
+const settingsBtnRef = ref<HTMLButtonElement | null>(null);
 /* 行元素表: 锚定与回到当前行都按行首位置换算, 不需要响应式 */
 const lineRefs = new Map<number, HTMLDivElement>();
 /* 程序化滚动标记: 自己写入的 scrollTop 不当作手动滚动 */
@@ -107,6 +111,9 @@ const menuStyle = computed(() => ({
   left: (menu.value?.x ?? 0) + "px",
   top: (menu.value?.y ?? 0) + "px"
 }));
+
+/* 设置入口贴在关闭按钮下方: 不在右侧与播放列表面板重叠, 也不压封面 */
+const menuBtnStyle: CSSProperties = { position: "absolute", left: "20px", top: "52px", zIndex: 3 };
 
 const barStyle = computed<CSSProperties>(() => ({
   opacity: barVisible.value ? 1 : 0,
@@ -237,7 +244,7 @@ const onKeydown = (event: KeyboardEvent) => {
     return;
   }
   if (menu.value !== null) {
-    menu.value = null;
+    closeMenu(true);
     return;
   }
   if (panelOpen.value) {
@@ -253,6 +260,10 @@ const onDocumentPointerDown = (event: PointerEvent) => {
   if (menu.value !== null && menuRef.value !== null && target !== null && menuRef.value.contains(target)) {
     return;
   }
+  /* 设置入口自己处理开合, 这里提前收起会与后续的点击互相抵消 */
+  if (settingsBtnRef.value !== null && target !== null && settingsBtnRef.value.contains(target)) {
+    return;
+  }
   if (panelOpen.value) {
     if (panelRef.value !== null && target !== null && panelRef.value.contains(target)) {
       return;
@@ -261,9 +272,7 @@ const onDocumentPointerDown = (event: PointerEvent) => {
       return;
     }
   }
-  if (menu.value !== null) {
-    menu.value = null;
-  }
+  closeMenu(false);
   if (panelOpen.value) {
     panelOpen.value = false;
   }
@@ -298,6 +307,54 @@ const onLyricsScroll = () => {
   scheduleReanchor();
 };
 
+/* 打开菜单: 先把焦点移进菜单首个控件, 键盘用户才能顺着 Tab 走完各项 */
+const openMenu = (x: number, y: number) => {
+  menu.value = { x, y };
+  void nextTick(() => {
+    menuRef.value?.querySelector<HTMLButtonElement>("button")?.focus();
+  });
+};
+
+/* 收起菜单: Esc 收起时把焦点还给设置入口, 鼠标收起则不抢焦点 */
+const closeMenu = (restore: boolean) => {
+  if (menu.value === null) {
+    return;
+  }
+  menu.value = null;
+  if (restore) {
+    settingsBtnRef.value?.focus();
+  }
+};
+
+/* 焦点离开菜单就收起, 避免菜单悬空挡在页面上 */
+const onMenuFocusOut = (event: FocusEvent) => {
+  const next = event.relatedTarget as Node | null;
+  if (next !== null && menuRef.value !== null && menuRef.value.contains(next)) {
+    return;
+  }
+  closeMenu(false);
+};
+
+const toggleMenu = () => {
+  if (menu.value !== null) {
+    closeMenu(false);
+    return;
+  }
+  const page = pageRef.value;
+  const btn = settingsBtnRef.value;
+  if (page === null || btn === null) {
+    return;
+  }
+  /* 菜单从按钮下方展开, 同样夹在页面内 */
+  const pageRect = page.getBoundingClientRect();
+  const box = btn.getBoundingClientRect();
+  panelOpen.value = false;
+  openMenu(
+    Math.min(box.left - pageRect.left, Math.max(8, pageRect.width - 308)),
+    Math.min(box.top - pageRect.top + box.height + 4, Math.max(8, pageRect.height - 300))
+  );
+};
+
 /* 右键菜单: 位置夹在页面内, 预留菜单自身宽高 */
 const onLyricsContextMenu = (event: MouseEvent) => {
   event.preventDefault();
@@ -306,10 +363,10 @@ const onLyricsContextMenu = (event: MouseEvent) => {
     return;
   }
   const rect = el.getBoundingClientRect();
-  menu.value = {
-    x: Math.min(event.clientX - rect.left, Math.max(8, rect.width - 308)),
-    y: Math.min(event.clientY - rect.top, Math.max(8, rect.height - 300))
-  };
+  openMenu(
+    Math.min(event.clientX - rect.left, Math.max(8, rect.width - 308)),
+    Math.min(event.clientY - rect.top, Math.max(8, rect.height - 300))
+  );
 };
 
 /* 回到当前行: 取消手动滚动状态并跳转到该行时间戳 */
@@ -397,6 +454,18 @@ onUnmounted(() => {
       <Icon name="function/closedown" :size="20" />
     </button>
 
+    <button
+      ref="settingsBtnRef"
+      type="button"
+      :class="ui.pill"
+      :style="menuBtnStyle"
+      :aria-expanded="menu !== null"
+      title="歌词设置"
+      @click="toggleMenu"
+    >
+      歌词设置
+    </button>
+
     <div :class="styles.cover" :style="coverStyle">
       <img ref="coverRef" :src="cover" alt="封面" :class="styles.coverImg" />
     </div>
@@ -413,10 +482,13 @@ onUnmounted(() => {
       @scroll="onLyricsScroll"
       @contextmenu="onLyricsContextMenu"
     >
-      <!-- 加载中与无歌词分开渲染, 避免把在途请求显示成没有歌词 -->
-      <div v-if="lyrics.status === 'loading'" :class="styles.noLyrics" :style="loadingStyle">歌词加载中</div>
-      <div v-else-if="lyrics.status === 'empty'" :class="styles.noLyrics" :style="noLyricsStyle">暂无歌词</div>
-      <template v-else>
+      <!-- 加载中与无歌词分开渲染, 避免把在途请求显示成没有歌词;
+           状态容器常驻并走 aria-live, 切歌时读到状态变化 -->
+      <div role="status" aria-live="polite">
+        <div v-if="lyrics.status === 'loading'" :class="styles.noLyrics" :style="loadingStyle">歌词加载中</div>
+        <div v-else-if="lyrics.status === 'empty'" :class="styles.noLyrics" :style="noLyricsStyle">暂无歌词</div>
+      </div>
+      <template v-if="lyrics.status === 'ready'">
         <div
           v-for="(line, index) in lyrics.lines"
           :key="index + ':' + line.t"
@@ -443,6 +515,7 @@ onUnmounted(() => {
       :class="styles.seekAnchor"
       :style="seekStyle"
       title="回到当前行"
+      :aria-label="'回到当前行 ' + seekTimeText"
       @click="seekToLine"
     >
       <span :class="styles.seekCircle">
@@ -451,7 +524,15 @@ onUnmounted(() => {
       <span :class="styles.seekTime">{{ seekTimeText }}</span>
     </button>
 
-    <div v-if="menu !== null" ref="menuRef" :class="styles.menu" :style="menuStyle">
+    <div
+      v-if="menu !== null"
+      ref="menuRef"
+      :class="styles.menu"
+      :style="menuStyle"
+      role="group"
+      aria-label="歌词设置"
+      @focusout="onMenuFocusOut"
+    >
       <div :class="styles.menuRow">
         <span :class="styles.menuLabel">歌词字号</span>
         <button type="button" :class="styles.stepBtn" @click="setFontSize(fontSize - design.lyricsFontSizeStep)">-</button>
@@ -466,6 +547,7 @@ onUnmounted(() => {
             :key="one.id === '' ? 'theme' : one.id"
             type="button"
             :title="one.label"
+            :aria-label="one.label"
             :class="[styles.swatch, state.ui.lyricsColor === one.id && styles.swatchOn, one.id === '' && styles.swatchTheme]"
             :style="one.id === '' ? undefined : { background: one.id }"
             @click="setColor(one.id)"
@@ -497,6 +579,17 @@ onUnmounted(() => {
       <div :class="styles.menuHint">点击菜单外或按 Esc 收起</div>
     </div>
 
+    <!-- 播放条淡出后仍有键盘入口, 回车或空格把它叫回来 -->
+    <button
+      v-if="!barVisible"
+      type="button"
+      :class="[styles.hotStrip, ui.plainBtn]"
+      title="显示播放条"
+      aria-label="显示播放条"
+      @mouseenter="showBar"
+      @click="showBar"
+    ></button>
+
     <div ref="barRef" :class="styles.barWrap" :style="barStyle">
       <!-- 父组件按帧重绘, Vue 只在属性变化时更新子组件, 不需要旧实现里的 memo 包装 -->
       <PlayerBar
@@ -508,8 +601,6 @@ onUnmounted(() => {
         @interaction-change="onInteraction"
       />
     </div>
-
-    <div v-if="!barVisible" :class="styles.hotStrip" title="显示播放条" @mouseenter="showBar" @click="showBar" />
 
     <div v-if="panelOpen" ref="panelRef" :class="styles.panelWrap">
       <PlaylistPanel variant="lyrics" @close="closePanel" />
