@@ -9,6 +9,9 @@ type TargetRef = HTMLElement | Ref<HTMLElement | null> | (() => HTMLElement | nu
 
 const props = defineProps<{ targetRef: TargetRef; deps?: unknown[] }>();
 
+/* 滑块最小占比: 太短不好按住, 顶部位置必须与这个下限同口径, 否则拖到底会越出轨道 */
+const MIN_RATIO_PCT = 6;
+
 /* top 是滑块顶部百分比, ratio 是滑块高度占比, percent 是内容滚动进度 (给无障碍属性用) */
 const state = ref({ top: 0, ratio: 0, show: false, percent: 0 });
 const trackEl = ref<HTMLDivElement | null>(null);
@@ -49,9 +52,11 @@ const update = () => {
     state.value = { top: 0, ratio: 0, show: false, percent: 0 };
     return;
   }
+  /* 顶部位置按真实滚动比例算, 再用 100 减去滑块占比夹取, 保证 top 与 height 相加不越过轨道 */
+  const ratioPct = Math.max(MIN_RATIO_PCT, (view / total) * 100);
   state.value = {
-    top: (el.scrollTop / total) * 100,
-    ratio: Math.max(0.06, view / total),
+    top: clamp((el.scrollTop / total) * 100, 0, 100 - ratioPct),
+    ratio: ratioPct / 100,
     show: true,
     percent: scrollable > 0 ? (el.scrollTop / scrollable) * 100 : 0
   };
@@ -80,8 +85,9 @@ const scrollTo = (top: number) => {
   }
   const next = clamp(Math.round(top), 0, scrollable);
   el.scrollTop = next;
+  /* 滑块定位与 update 用同一夹取口径, 拖动过程中也不会顶出轨道 */
   state.value = {
-    top: (next / total) * 100,
+    top: clamp((next / total) * 100, 0, 100 - state.value.ratio * 100),
     ratio: state.value.ratio,
     show: state.value.show,
     percent: scrollable > 0 ? (next / scrollable) * 100 : 0

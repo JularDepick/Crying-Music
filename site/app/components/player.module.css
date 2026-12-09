@@ -54,12 +54,13 @@
   background: rgba(0, 0, 0, 0.4);
 }
 
-.coverOverlay .icon {
+/* 图标组件挂的是全局类 icon, 这里必须用 :global 才不会随模块一起被哈希 */
+.coverOverlay :global(.icon) {
   opacity: 0;
   transition: opacity var(--fade-fast) ease;
 }
 
-.coverOverlay:hover .icon {
+.coverOverlay:hover :global(.icon) {
   opacity: 1;
 }
 
@@ -172,12 +173,6 @@
 
 .playBtn:hover {
   filter: brightness(0.94);
-}
-
-.progressWrap {
-  display: flex;
-  align-items: center;
-  gap: 10px;
 }
 
 .progressSlider {

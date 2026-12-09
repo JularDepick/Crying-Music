@@ -34,10 +34,6 @@
   flex-wrap: wrap;
 }
 
-.functionRowFlush {
-  margin-top: 20px;
-}
-
 .sortHead {
   flex: none;
   height: 20px;
@@ -249,6 +245,11 @@
   opacity: 1;
 }
 
+/* 键盘走到行内按钮时同样要看得见: 悬停才显示的那几个按钮对键盘用户也得出现 */
+.row:focus-within .hoverOnly {
+  opacity: 1;
+}
+
 .mark {
   background: transparent;
   color: var(--chose-cyan-color);
@@ -265,22 +266,6 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.progressLine {
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  bottom: 4px;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--sub-grey);
-  overflow: hidden;
-}
-
-.progressFill {
-  height: 100%;
-  background: var(--chose-cyan-color);
 }
 
 .empty {
@@ -391,17 +376,18 @@
   padding: 0;
 }
 
-.cardPlay .icon {
+/* 图标组件挂的是全局类 icon, 这里必须用 :global 才不会随模块一起被哈希 */
+.cardPlay :global(.icon) {
   opacity: 0;
   transition: opacity var(--fade-fast) ease;
 }
 
-.card:hover .cardPlay .icon,
-.cardPlaying .cardPlay .icon {
+.card:hover .cardPlay :global(.icon),
+.cardPlaying .cardPlay :global(.icon) {
   opacity: 1;
 }
 
-.card:hover .cardPlay .icon:hover {
+.card:hover .cardPlay :global(.icon):hover {
   color: var(--btn-hover-color);
 }
 
@@ -417,7 +403,7 @@
   display: grid;
 }
 
-.cardPlaying:not(:hover) .cardPlay .icon {
+.cardPlaying:not(:hover) .cardPlay :global(.icon) {
   opacity: 0;
 }
 

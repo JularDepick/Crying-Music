@@ -1,17 +1,48 @@
 <script setup lang="ts">
 /* 单页应用外壳: 侧栏, 顶栏, 页面, 播放栏, 播放列表面板, 歌词页与全局反馈 */
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import { design } from "@/lib/design";
 import { themeVars } from "@/lib/theme";
 import { useApp } from "@/composables/useApp";
 import { useNarrow } from "@/composables/useNarrow";
 import styles from "./shell.module.css";
 
-const { state, store } = useApp();
+const { store } = useApp();
 const mounted = ref(false);
 const lyricsOpen = ref(false);
 const panelOpen = ref(false);
 const narrow = useNarrow();
+
+/* 外壳切片: 页面, 主题偏好, 加载进度与全局提示;
+ * 直接订阅 store 取字段, 播放中每秒一次的位置 patch 不会让整个外壳重渲染 */
+const pickShell = () => {
+  const one = store.getSnapshot();
+  return {
+    page: one.page,
+    themeId: one.ui.themeId,
+    lyricsFont: one.ui.lyricsFont,
+    spread: one.ui.sidebarSpread,
+    loadingUsing: one.loading.using,
+    loadingValue: one.loading.value,
+    toast: one.toast
+  };
+};
+const shell = shallowRef(pickShell());
+const stopShell = store.subscribe(() => {
+  const next = pickShell();
+  const now = shell.value;
+  if (
+    now.page !== next.page ||
+    now.themeId !== next.themeId ||
+    now.lyricsFont !== next.lyricsFont ||
+    now.spread !== next.spread ||
+    now.loadingUsing !== next.loadingUsing ||
+    now.loadingValue !== next.loadingValue ||
+    now.toast !== next.toast
+  ) {
+    shell.value = next;
+  }
+});
 
 /* 播放列表面板: 区域外点击与 Escape 收起, 播放条上的开关按钮豁免 */
 let panelListeners: (() => void) | null = null;
@@ -52,7 +83,7 @@ watch(panelOpen, (open) => {
 });
 
 watch(
-  () => state.value.page,
+  () => shell.value.page,
   () => {
     panelOpen.value = false;
   }
@@ -90,7 +121,8 @@ const matches = (event: KeyboardEvent, sequence: string): boolean => {
     if (!event.ctrlKey && !event.metaKey) {
       return false;
     }
-  } else if (event.ctrlKey) {
+  } else if (event.ctrlKey || event.metaKey) {
+    /* 未声明 Ctrl 的组合键一律不接管: 否则 mac 上的 Cmd 组合会被当成普通键吞掉 */
     return false;
   }
   if (event.altKey !== needAlt || event.shiftKey !== needShift) {
@@ -130,15 +162,20 @@ const onGlobalKey = (event: KeyboardEvent) => {
     { id: "volumeDown", run: () => store.changeVolume(-design.volumeStep) }
   ];
   for (const action of actions) {
-    if (matches(event, store.shortcutKeyOf(action.id))) {
-      /* 空格落在按钮或滑块等控件上时不接管, 否则键盘用户无法用空格激活控件 */
-      if (event.code === "Space" && isControl(event.target)) {
-        return;
-      }
-      event.preventDefault();
-      action.run();
+    if (!matches(event, store.shortcutKeyOf(action.id))) {
+      continue;
+    }
+    /* 空格落在按钮或滑块等控件上时不接管, 否则键盘用户无法用空格激活控件 */
+    if (event.code === "Space" && isControl(event.target)) {
       return;
     }
+    event.preventDefault();
+    /* 长按产生的重复事件只吞掉默认行为, 不重复触发动作 */
+    if (event.repeat) {
+      return;
+    }
+    action.run();
+    return;
   }
 };
 
@@ -175,16 +212,22 @@ onUnmounted(() => {
   window.removeEventListener("blur", onBlur);
   document.removeEventListener("pointerdown", onPointerDown);
   unbindPanel();
+  stopShell();
 });
 
-const page = computed(() => state.value.page);
-const spread = computed(() => state.value.ui.sidebarSpread && !narrow.value);
+const page = computed(() => shell.value.page);
+const loadingUsing = computed(() => shell.value.loadingUsing);
+const loadingValue = computed(() => shell.value.loadingValue);
+const toast = computed(() => shell.value.toast);
+const spread = computed(() => shell.value.spread && !narrow.value);
 const shellStyle = computed(() => {
-  const lyricsFont = state.value.ui.lyricsFont;
+  const one = shell.value;
   return {
-    ...themeVars(state.value.ui.themeId),
+    ...themeVars(one.themeId),
     "--sidebar-w": spread.value ? "var(--sidebar-wide)" : "var(--sidebar-narrow)",
-    "--lyrics-font": lyricsFont === "" ? "var(--default-ui-font)" : lyricsFont
+    "--lyrics-font": one.lyricsFont === "" ? "var(--default-ui-font)" : one.lyricsFont,
+    /* 侧栏宽度由根节点的 grid 轨道决定, 过渡只能挂根节点, 时长取 --fade-fast 令牌 */
+    transition: "grid-template-columns var(--fade-fast, 120ms) ease"
   };
 });
 </script>
@@ -221,10 +264,10 @@ const shellStyle = computed(() => {
 
     <LyricsPage v-if="lyricsOpen" @close="lyricsOpen = false" />
 
-    <div v-if="state.loading.using" :class="styles.loadingBar">
-      <div :class="styles.loadingFill" :style="{ width: state.loading.value + '%' }" />
+    <div v-if="loadingUsing" :class="styles.loadingBar">
+      <div :class="styles.loadingFill" :style="{ width: loadingValue + '%' }" />
     </div>
 
-    <div v-if="state.toast !== null" :class="styles.toast">{{ state.toast.text }}</div>
+    <div v-if="toast !== null" :class="styles.toast" role="status" aria-live="polite">{{ toast.text }}</div>
   </div>
 </template>

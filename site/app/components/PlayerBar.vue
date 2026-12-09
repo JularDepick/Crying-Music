@@ -103,8 +103,43 @@ const measure = () => {
   overflow.value = Math.max(0, inner.scrollWidth - wrap.clientWidth);
 };
 
-onMounted(measure);
-watch(title, measure, { flush: "post" });
+/* 轮播位移取决于标题文本与可用视口宽度: 换歌, 展开侧栏与窗口跨断点都会改变溢出量 */
+let titleObserver: ResizeObserver | null = null;
+const unbindMeasure = () => {
+  if (titleObserver !== null) {
+    titleObserver.disconnect();
+    titleObserver = null;
+  }
+};
+const bindMeasure = () => {
+  unbindMeasure();
+  const wrap = titleWrapRef.value;
+  const inner = titleRef.value;
+  if (wrap === null || inner === null) {
+    return;
+  }
+  /* 视口尺寸变化看外层, 标题文本尺寸变化看内层, 两者都要重新测量 */
+  titleObserver = new ResizeObserver(() => {
+    measure();
+  });
+  titleObserver.observe(wrap);
+  titleObserver.observe(inner);
+};
+
+onMounted(() => {
+  measure();
+  bindMeasure();
+});
+/* 换歌时标题节点按 key 重建, 动画从头开始, 观察器要重新挂到新节点上 */
+watch(
+  title,
+  () => {
+    measure();
+    bindMeasure();
+  },
+  { flush: "post" }
+);
+onUnmounted(unbindMeasure);
 
 const titleStyle = computed<Record<string, string> | undefined>(() => {
   if (overflow.value <= 0) {
@@ -195,7 +230,8 @@ const onProgressCommit = (value: number) => {
 </script>
 
 <template>
-  <div :class="styles.bar" :data-variant="variant" data-playerbar>
+  <!-- 淡出期间整条不可聚焦: 否则 Tab 会落到已经看不见的按钮上 -->
+  <div :class="styles.bar" :data-variant="variant" data-playerbar :inert="forceHidden === true">
     <div :class="styles.left">
       <div :class="styles.coverWrap">
         <img ref="coverRef" :class="styles.coverImg" :src="coverSrc" alt="封面" />
@@ -216,6 +252,7 @@ const onProgressCommit = (value: number) => {
         <div :class="styles.titleRow">
           <div :class="styles.titleViewport" ref="titleWrapRef" :title="overflow > 0 ? title : undefined">
             <span
+              :key="title"
               ref="titleRef"
               :class="[styles.titleInner, overflow > 0 && styles.titleScrolling]"
               :style="titleStyle"
