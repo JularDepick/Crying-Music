@@ -51,7 +51,11 @@ const onSelect = (entry: Entry) => {
   store.select("playlist", entry.key);
 };
 
+/* 当前播放行被双击时直接返回, 与列表行和桌面端保持一致, 不重播也不把进度归零 */
 const onPlay = (entry: Entry) => {
+  if (entry.key === store.getSnapshot().currentKey) {
+    return;
+  }
   store.select("playlist", entry.key);
   void store.playEntry(entry);
 };
