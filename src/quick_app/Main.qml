@@ -639,6 +639,12 @@ ApplicationWindow {
                 Assist.derror("播放","插入错误: ",which);
                 return false;
             }
+            /* 常规播放器里对正在播放的那一首点下一首播放不会有任何变化: 直接忽略,
+             * 否则去重逻辑会把它从队列里摘出来再追加到末尾 */
+            if(playingWhich!==undefined && playingWhich!=="" && which.absfpath===playingWhich) {
+                Assist.dlog("播放","插入下一首: 目标即当前播放项, 忽略");
+                return false;
+            }
             sortlist=insertAfterPlaying(which);
             syncPlayingIndex();
             syncPlayState();

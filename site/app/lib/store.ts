@@ -995,14 +995,23 @@ export class AppStore {
     return next;
   }
 
+  /* 下一首播放: 常规播放器里对正在播放的那一首点它不会有任何变化,
+   * 这里直接忽略; 其余曲目仍是去重后插到当前项之后 */
   insertNext(entry: Entry): void {
+    if (entry.key === this.state.currentKey) {
+      return;
+    }
     this.patch({ queue: this.insertAfterCurrent(this.state.queue, entry) });
     this.persistSoon();
   }
 
   insertNextMany(list: Entry[]): void {
+    const pending = list.filter((one) => one.key !== this.state.currentKey);
+    if (pending.length === 0) {
+      return;
+    }
     let queue = this.state.queue.slice();
-    for (const one of list) {
+    for (const one of pending) {
       const without = queue.filter((item) => item.key !== one.key);
       const cur = without.findIndex((item) => item.key === this.state.currentKey);
       if (cur < 0) {
