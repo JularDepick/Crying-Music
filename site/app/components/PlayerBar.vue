@@ -222,6 +222,11 @@ const onProgressInput = (value: number) => {
 
 const onProgressCommit = (value: number) => {
   dragValue.value = null;
+  /* 拖到末尾: 停在末尾, 不续播也不推进下一首; 其余位置维持"松手即播"的既有行为 */
+  if (durationSec.value > 0 && value >= durationSec.value) {
+    store.seekToEnd();
+    return;
+  }
   store.seek(value * 1000);
   if (!state.value.playing) {
     store.togglePlay();

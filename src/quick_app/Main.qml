@@ -424,6 +424,11 @@ ApplicationWindow {
             }
             if(mediaStatus===MediaPlayer.EndOfMedia) {
                 Assist.dlog("播放","播放结束: ",source);
+                /* 拖到末尾后停住的那一次结束不再推进; 正常播完继续按播放顺序走 */
+                if(parkedAtEnd===true) {
+                    parkedAtEnd=false;
+                    return;
+                }
                 player.playNext(true);
             }
         }
@@ -599,6 +604,14 @@ ApplicationWindow {
         property int playMode: 1;
         /* 断点恢复中: 待音频加载完成后把播放进度恢复到上次的位置 */
         property bool pendingRestore: false;
+        /* 用户把进度拖到末尾而停在末尾: 这一次的 EndOfMedia 不再推进下一首;
+         * 一旦重新进入播放态就清掉, 避免吞掉之后正常播放结束的那一次推进 */
+        property bool parkedAtEnd: false;
+        onPlaybackStateChanged: {
+            if(playbackState===MediaPlayer.PlayingState) {
+                parkedAtEnd=false;
+            }
+        }
         /* 播放栏显示的曲名与歌手: 由 syncPlayingInfo 从当前播放项刷新, 空字符串表示未在播放 */
         property string playingTitle: "";
         property string playingSinger: "";

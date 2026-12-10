@@ -151,6 +151,8 @@ export class AppStore {
   private progressTimer: number | null = null;
   /* 各存储键上次写入的文本: 用来跳过内容没变的重复写盘 */
   private persisted = new Map<string, string>();
+  /* 用户把进度拖到末尾而停在末尾: 这一次的 ended 不再推进队列 */
+  private parkedAtEnd = false;
   private loadingTimer: number | null = null;
   private toastTimer: number | null = null;
   private catalogTimer: number | null = null;
@@ -837,6 +839,8 @@ export class AppStore {
       positionMs: 0,
       durationMs: entry.duration > 0 ? entry.duration * 1000 : 0
     });
+    /* 换到新的一首: 上一首停在末尾的标记不再适用 */
+    this.parkedAtEnd = false;
     loadAudio(urls[0], 0);
     playAudio();
     this.recordRecent(entry.key);
@@ -926,6 +930,8 @@ export class AppStore {
       if (Math.abs(audioPositionMs() - this.state.positionMs) > 500) {
         seekAudio(this.state.positionMs);
       }
+      /* 停在末尾后再按播放: 这是一次新的播放, 不再丢弃 ended */
+      this.parkedAtEnd = false;
       playAudio();
     }
   }
@@ -939,6 +945,20 @@ export class AppStore {
 
   seek(ms: number): void {
     this.seekAndKeep(ms);
+  }
+
+  /* 拖到末尾: 停在末尾而不是接着播下一首.
+   * 先暂停再定位, 暂停态不会触发 ended, 也就不会推进队列;
+   * parkedAtEnd 是兜底: 浏览器若仍补发 ended, 由 handleEnded 丢弃这一次 */
+  seekToEnd(): void {
+    const duration = this.state.durationMs;
+    pauseAudio();
+    if (duration > 0) {
+      seekAudio(duration);
+    }
+    this.parkedAtEnd = true;
+    this.patch({ playing: false, positionMs: duration > 0 ? duration : this.state.positionMs });
+    this.persistSoon();
   }
 
   private seekAndKeep(ms: number): void {
@@ -1015,6 +1035,11 @@ export class AppStore {
   }
 
   private handleEnded(): void {
+    /* 拖到末尾后停住的那一次结束不再推进; 正常播完继续按播放顺序走 */
+    if (this.parkedAtEnd) {
+      this.parkedAtEnd = false;
+      return;
+    }
     if (this.state.playMode === 2) {
       seekAudio(0);
       playAudio();

@@ -641,10 +641,18 @@ Rectangle {
                 property int showedValue: (pressed? value:Math.floor(root.thePlayer.position/1000));
                 onPressedChanged: {
                     if(!pressed) {
-                        root.thePlayer.position=value*1000;
                         Assist.dlog("播放","音频进度：",value);
-                        if(!root.thePlayer.playing) {
-                            root.thePlayer.play();
+                        /* 拖到末尾: 停在末尾, 不续播也不推进下一首;
+                         * 其余位置维持"松手即播"的既有行为 */
+                        if(maxStamp>0 && value>=maxStamp) {
+                            root.thePlayer.position=maxStamp*1000;
+                            root.thePlayer.parkedAtEnd=true;
+                            root.thePlayer.pause();
+                        } else {
+                            root.thePlayer.position=value*1000;
+                            if(!root.thePlayer.playing) {
+                                root.thePlayer.play();
+                            }
                         }
                     }
                 }
