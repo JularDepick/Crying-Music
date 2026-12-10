@@ -250,9 +250,11 @@ const shellStyle = computed(() => {
       </div>
     </main>
 
+    <!-- 歌词页打开时主播放条不卸载, 只停掉它自己的进度计时, 标题测量与封面请求 -->
     <PlayerBar
       variant="main"
       :list-visible="panelOpen"
+      :inactive="lyricsOpen"
       @open-lyrics="
         () => {
           panelOpen = false;

@@ -10,12 +10,21 @@ import { int2mmss } from "@/lib/format";
 import type { PlayMode } from "@/lib/types";
 import styles from "./player.module.css";
 
-const props = defineProps<{
-  variant: "main" | "lyrics";
-  listVisible: boolean;
-  /* 歌词页播放条淡出时一并收起弹层, 不留可见状态 */
-  forceHidden?: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    variant: "main" | "lyrics";
+    listVisible: boolean;
+    /* 歌词页播放条淡出时一并收起弹层, 不留可见状态 */
+    forceHidden?: boolean;
+    /* 停用内部副作用: 主界面播放条在歌词页打开期间不推进度, 不测标题, 不请求封面;
+     * 与桌面端 ownsPlayerSideEffects 的职责分工同构, 只停副作用, 不改视觉与交互 */
+    inactive?: boolean;
+  }>(),
+  { inactive: false }
+);
+
+/* 停用开关: 变暗与遮挡由歌词页覆盖层负责, 播放条自身只停掉定时器与观察器 */
+const inactive = computed(() => props.inactive);
 
 const emit = defineEmits<{
   openLyrics: [];
@@ -38,9 +47,10 @@ const entry = computed(() => {
   state.value.currentKey;
   return store.currentEntry();
 });
-/* 播放条常驻视口: 传观察元素走可视优先级, 切页清扫不会撤掉它的排队请求 */
+/* 播放条常驻视口: 传观察元素走可视优先级, 切页清扫不会撤掉它的排队请求;
+ * 停用期间不观察也不入队, 已经缓存的封面照常显示 */
 const coverRef = shallowRef<Element | null>(null);
-const coverSrc = useCover(entry, coverRef);
+const coverSrc = useCover(entry, coverRef, inactive);
 const modeOpen = ref(false);
 const volumeOpen = ref(false);
 const moreOpen = ref(false);
@@ -94,6 +104,10 @@ const liked = computed(() => entry.value !== null && state.value.liked.includes(
 
 /* 曲名超出视口宽度时按溢出量轮播 */
 const measure = () => {
+  /* 停用期间跳过测量, 恢复时由开关回调补测一次 */
+  if (inactive.value) {
+    return;
+  }
   const wrap = titleWrapRef.value;
   const inner = titleRef.value;
   if (wrap === null || inner === null) {
@@ -113,6 +127,9 @@ const unbindMeasure = () => {
 };
 const bindMeasure = () => {
   unbindMeasure();
+  if (inactive.value) {
+    return;
+  }
   const wrap = titleWrapRef.value;
   const inner = titleRef.value;
   if (wrap === null || inner === null) {
@@ -141,6 +158,20 @@ watch(
 );
 onUnmounted(unbindMeasure);
 
+/* 停用开关: 断开标题观察器, 恢复时按当前节点重新挂上并测一次 */
+watch(
+  inactive,
+  (off) => {
+    if (off) {
+      unbindMeasure();
+      return;
+    }
+    measure();
+    bindMeasure();
+  },
+  { flush: "post" }
+);
+
 const titleStyle = computed<Record<string, string> | undefined>(() => {
   if (overflow.value <= 0) {
     return undefined;
@@ -166,10 +197,12 @@ const startTick = () => {
   }, 250);
 };
 
+/* 停用期间不跑进度计时器, 恢复时按当前播放状态重新起 */
+const ticking = computed(() => state.value.playing && !inactive.value);
 watch(
-  () => state.value.playing,
-  (playing) => {
-    if (playing) {
+  ticking,
+  (on) => {
+    if (on) {
       startTick();
     } else {
       stopTick();
