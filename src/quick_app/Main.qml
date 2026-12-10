@@ -24,7 +24,7 @@ ApplicationWindow {
     property bool flowCardShowed: false;
     /* 由窗口操控栏自己按下的最小化: 置位后最小化保持到任务栏,
      * 未置位时的最小化由可见性钩子改判为收起到托盘 */
-    property bool selfMinimized: false;
+
     /* 音频输出的音量百分比: 由播放栏的音量滑块与快捷键驱动, 音频输出绑定它;
      * 这里是普通属性而不是对存储的绑定: 拖动与快捷键都会给它赋值, 绑定一旦被赋值打断
      * 就再也不会跟随存储; 初值在启动链里从存储读入 */
@@ -1009,6 +1009,28 @@ ApplicationWindow {
         function onDesktopLyricsLockRequested() {
             window.setDesktopLyricsLocked(GlobalFileStorage.desktopLyricsLocked()!==true);
         }
+        /* 静音: 零音量与静音前音量之间切换, 音频输出经播放条的滑块绑定自动跟随 */
+        function onMuteRequested() {
+            window.toggleMute();
+        }
+        /* 托盘里直接打开常用页面: 窗口收起时先把它叫回来, 再跳页 */
+        function onLyricsPageRequested() {
+            window.revealForPage();
+            lyricsSubTab.tshow();
+        }
+        function onSettingsRequested() {
+            window.revealForPage();
+            mainArea.jump2(mainArea_SettingsPage);
+        }
+        function onThemeRequested() {
+            window.revealForPage();
+            mainArea.jump2(mainArea_ThemePage);
+        }
+        function onAboutRequested() {
+            window.revealForPage();
+            mainArea.jump2(mainArea_SettingsPage);
+            mainArea_SettingsPage.setTab("about");
+        }
         function onQuitRequested() {
             /* 托盘退出不走窗口关闭, 还挂着的桌面歌词位置先补写一次再结束进程 */
             if(desktopLyricsPosTimer.running===true) {
@@ -1032,7 +1054,8 @@ ApplicationWindow {
         SystemTray.syncMenu(info,(player.playing===true),hasTrack,liked,
                             (player.playMode===undefined? 1:player.playMode),
                             (window.visible===true),(desktopLyrics.visible===true),
-                            (GlobalFileStorage.desktopLyricsLocked()===true));
+                            (GlobalFileStorage.desktopLyricsLocked()===true),
+                            Math.round(Number(window.outputVolume)));
     }
     /* 托盘里的喜欢开关: 与播放栏走同一个存储入口, 取反后立即回推菜单 */
     function toggleTrayLike() {
@@ -1067,12 +1090,77 @@ ApplicationWindow {
             window.syncTrayMenu();
         }
     }
-    /* 收起与展开的唯一开关: 托盘图标与任务栏按钮都走这一条路径 */
+    /* 窗口级过渡: 只动内容层的 opacity 与 scale, 不改窗口几何, 避免与系统的
+     * 最小化/最大化动画互相打架; 总开关关闭时一律瞬时, 行为与没有过渡时一致 */
+    function enterWindowMotion() {
+        if(Motion.active!==true) {
+            window.contentItem.opacity=1;
+            window.contentItem.scale=1;
+            return;
+        }
+        window.contentItem.opacity=0;
+        window.contentItem.scale=0.97;
+        windowEnterAnim.restart();
+    }
+    /* 最大化/还原/全屏/从最小化恢复: 做一次轻微的放大进场, 不重新淡入整页 */
+    function popWindowMotion() {
+        if(Motion.active!==true) {
+            window.contentItem.scale=1;
+            return;
+        }
+        windowPopAnim.restart();
+    }
+    /* 托盘里跳到某个页面: 窗口收起或最小化时先把主窗口叫回来 */
+    function revealForPage() {
+        if(window.visible!==true) {
+            window.show();
+            window.enterWindowMotion();
+        } else if(window.visibility===Window.Minimized) {
+            window.showNormal();
+            window.popWindowMotion();
+        }
+        window.raise();
+        window.requestActivate();
+        window.syncTrayMenu();
+    }
+    /* 静音切换: 只改存储音量, 播放条滑块与音频输出都跟着这条链走 */
+    function toggleMute() {
+        var cur=Math.round(Number(window.outputVolume));
+        if(cur<=0) {
+            var back=Math.round(Number(GlobalFileStorage.lastVolume()));
+            GlobalFileStorage.setVolume(back>0? back:50);
+            Assist.dlog("播放","取消静音, 恢复音量: ",(back>0? back:50));
+        } else {
+            GlobalFileStorage.setLastVolume(cur);
+            GlobalFileStorage.setVolume(0);
+            Assist.dlog("播放","静音, 静音前音量: ",cur);
+        }
+        window.syncTrayMenu();
+    }
+    /* 自行发起的最小化: 先做一次收缩动画再交给系统, 过渡关闭时直接最小化 */
+    function minimizeAnimated() {
+        if(Motion.active!==true) {
+            window.showMinimized();
+            return;
+        }
+        windowShrinkAnim.restart();
+    }
+    function exitWindowMotion(done) {
+        if(Motion.active!==true) {
+            window.contentItem.opacity=1;
+            window.contentItem.scale=1;
+            done();
+            return;
+        }
+        windowExitAnim.targetDone=done;
+        windowExitAnim.restart();
+    }
+    /* 收起与展开的唯一开关: 托盘图标走这一条路径;
+     * 任务栏按钮交给系统自己最小化与还原, 不再在这里劫持 */
     function toggleShown() {
-        /* 展开前先清掉自己的最小化标记, 避免上一次标记残留影响下一次判断 */
-        selfMinimized=false;
         if(window.visible===true && window.visibility!==Window.Minimized) {
-            window.hide();
+            /* 收进托盘也走退出动画, 与关闭按钮保持一致 */
+            window.exitWindowMotion(function() { window.hide(); });
             return;
         }
         if(window.visibility===Window.Maximized) {
@@ -1082,33 +1170,114 @@ ApplicationWindow {
         } else {
             window.show();
         }
+        window.enterWindowMotion();
         window.raise();
         window.requestActivate();
     }
-    /* 任务栏按钮在窗口已展开时按下会先最小化: 借这一步把窗口收起到托盘,
-     * 使任务栏按钮与托盘图标都成为收起与展开的开关;
-     * 操控栏自己按下的最小化会先把 selfMinimized 置位, 那种情况保持最小化到任务栏 */
+    /* 任务栏按钮交给系统: 按下即最小化到任务栏, 再按恢复, 与普通应用一致;
+     * 收进托盘只经托盘图标、关闭按钮与托盘菜单, 不在系统最小化上做劫持 */
     onVisibilityChanged: (visibility)=> {
-        if(visibility===Window.Minimized) {
-            if(selfMinimized===true) {
-                selfMinimized=false;
-            } else {
-                Qt.callLater(function() { window.hide(); });
-            }
+        /* 进场动画正在跑时不再叠一次放大: 两者都改 scale, 会互相打断 */
+        if(windowEnterAnim.running===true) {
+            return;
+        }
+        /* 最大化, 还原与全屏之间的切换做一次轻微放大; 最小化交给系统动画 */
+        if(visibility===Window.Maximized || visibility===Window.FullScreen
+           || (visibility===Window.Windowed && window.visible===true)) {
+            window.popWindowMotion();
         }
     }
     onClosing: (close)=> {
         /* 有托盘可收时才把关闭改成隐藏, 否则按正常退出处理 */
         if (SystemTray.visible()===true) {
             close.accepted=false;
-            window.hide();
+            window.exitWindowMotion(function() { window.hide(); });
         }
     }
-    /* 窗口显隐一变就回推托盘菜单的文案 */
+    /* 窗口显隐与音量一变就回推托盘菜单的文案(静音项与窗口项都跟着变) */
     onVisibleChanged: {
         window.syncTrayMenu();
     }
+    onOutputVolumeChanged: {
+        window.syncTrayMenu();
+    }
 
+    /* 窗口级动画本体: 只读写内容层, 不触碰窗口几何 */
+    ParallelAnimation {
+        id: windowEnterAnim;
+        NumberAnimation {
+            target: window.contentItem;
+            property: "opacity";
+            from: 0;
+            to: 1;
+            duration: Motion.slow;
+            easing.type: Motion.easeEnter;
+        }
+        NumberAnimation {
+            target: window.contentItem;
+            property: "scale";
+            from: 0.97;
+            to: 1;
+            duration: Motion.slow;
+            easing.type: Motion.easeEnter;
+        }
+    }
+    ParallelAnimation {
+        id: windowExitAnim;
+        /* 退出动画结束后要执行的动作: 由调用方给出, 通常是把窗口隐藏 */
+        property var targetDone: null;
+        NumberAnimation {
+            target: window.contentItem;
+            property: "opacity";
+            from: 1;
+            to: 0;
+            duration: Motion.fast;
+            easing.type: Motion.easeExit;
+        }
+        NumberAnimation {
+            target: window.contentItem;
+            property: "scale";
+            from: 1;
+            to: 0.97;
+            duration: Motion.fast;
+            easing.type: Motion.easeExit;
+        }
+        onFinished: {
+            var done=windowExitAnim.targetDone;
+            windowExitAnim.targetDone=null;
+            window.contentItem.opacity=1;
+            window.contentItem.scale=1;
+            if(typeof done==="function") {
+                done();
+            }
+        }
+    }
+    NumberAnimation {
+        id: windowPopAnim;
+        target: window.contentItem;
+        property: "scale";
+        from: 0.985;
+        to: 1;
+        duration: Motion.base;
+        easing.type: Motion.easeEnter;
+    }
+    SequentialAnimation {
+        id: windowShrinkAnim;
+        NumberAnimation {
+            target: window.contentItem;
+            property: "opacity";
+            from: 1;
+            to: 0;
+            duration: Motion.fast;
+            easing.type: Motion.easeExit;
+        }
+        ScriptAction {
+            script: {
+                window.showMinimized();
+                window.contentItem.opacity=1;
+            }
+        }
+    }
     /* 窗口边框拖拽 */
     MouseArea {
         anchors {left:parent.left; right:parent.right; top: parent.top;}
@@ -2141,7 +2310,13 @@ ApplicationWindow {
                                    : "当前设备暂不支持硬件加速, 已改用兼容渲染方式");
             }
         }
+        /* 过渡开启时先把内容层压到透明与略小, 再显示, 避免先闪一帧完整画面 */
+        if(Motion.active===true) {
+            window.contentItem.opacity=0;
+            window.contentItem.scale=0.97;
+        }
         window.visible=true;
+        window.enterWindowMotion();
         Assist.dlog("界面","窗口已显示");
     }
     /* 桌面悬浮歌词: 独立窗口, 无边框置顶且不进任务栏, 由播放栏的歌词卡片按钮开关.
@@ -2356,18 +2531,37 @@ ApplicationWindow {
             property real startY: 0;
             /* 只让左键带出拖动: 右键用于打开设置, 不应该顺带把窗口挪走 */
             property int dragButton: Qt.NoButton;
+            /* 系统移动已接管时不再手算位置, 否则两套位移会互相打架 */
+            property bool systemMoving: false;
             onPressed: (mouse)=> {
                 desktopLyricsDrag.dragButton=mouse.button;
                 desktopLyricsDrag.grabGlobalX=desktopLyrics.x+mouse.x;
                 desktopLyricsDrag.grabGlobalY=desktopLyrics.y+mouse.y;
                 desktopLyricsDrag.startX=desktopLyrics.x;
                 desktopLyricsDrag.startY=desktopLyrics.y;
+                /* 左键优先交给系统移动: 本窗不接管焦点(WS_EX_NOACTIVATE),
+                 * 自绘位移在部分 Windows 环境下收不到按下事件, 系统移动由窗口管理器接管,
+                 * 与窗口是否激活无关; 返回 false 时回落到下面的手算位移 */
+                if(mouse.button===Qt.LeftButton) {
+                    if(desktopLyrics.startSystemMove()===true) {
+                        desktopLyricsDrag.systemMoving=true;
+                    }
+                }
             }
             onReleased: {
                 desktopLyricsDrag.dragButton=Qt.NoButton;
+                if(desktopLyricsDrag.systemMoving===true) {
+                    desktopLyricsDrag.systemMoving=false;
+                    /* 系统移动结束后夹回屏内并补写位置 */
+                    window.clampDesktopLyricsToScreen();
+                    if(desktopLyrics.posTracking===true) {
+                        desktopLyricsPosTimer.restart();
+                    }
+                }
             }
             onPositionChanged: (mouse)=> {
-                if(pressed!==true || desktopLyricsDrag.dragButton!==Qt.LeftButton) {
+                if(pressed!==true || desktopLyricsDrag.dragButton!==Qt.LeftButton
+                   || desktopLyricsDrag.systemMoving===true) {
                     return;
                 }
                 var gx=desktopLyrics.x+mouse.x;

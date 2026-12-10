@@ -47,6 +47,10 @@ public:
             m_orderActions.append(one);
         }
 
+        /* 静音: 文案随当前音量切换, 由 syncMenu 同步 */
+        m_mute = m_menu->addAction(QStringLiteral("静音"));
+        QObject::connect(m_mute, &QAction::triggered, this, &SystemTrayHelper::muteRequested);
+
         m_like = m_menu->addAction(QStringLiteral("喜欢"));
         QObject::connect(m_like, &QAction::triggered, this, &SystemTrayHelper::likeRequested);
 
@@ -60,6 +64,17 @@ public:
         m_desktopLyricsLock->setCheckable(true);
         QObject::connect(m_desktopLyricsLock, &QAction::triggered,
                          this, &SystemTrayHelper::desktopLyricsLockRequested);
+        m_menu->addSeparator();
+        /* 直接跳到常用页面: 不必先展开窗口再点侧栏 */
+        m_lyricsPage = m_menu->addAction(QStringLiteral("打开歌词页"));
+        QObject::connect(m_lyricsPage, &QAction::triggered, this, &SystemTrayHelper::lyricsPageRequested);
+        m_settings = m_menu->addAction(QStringLiteral("设置"));
+        QObject::connect(m_settings, &QAction::triggered, this, &SystemTrayHelper::settingsRequested);
+        m_theme = m_menu->addAction(QStringLiteral("主题"));
+        QObject::connect(m_theme, &QAction::triggered, this, &SystemTrayHelper::themeRequested);
+        m_about = m_menu->addAction(QStringLiteral("关于与许可"));
+        QObject::connect(m_about, &QAction::triggered, this, &SystemTrayHelper::aboutRequested);
+        m_menu->addSeparator();
         m_windowAction = m_menu->addAction(QStringLiteral("显示主窗口"));
         QObject::connect(m_windowAction, &QAction::triggered, this, &SystemTrayHelper::toggleRequested);
         m_menu->addSeparator();
@@ -107,7 +122,8 @@ public:
      * 只改变化了的项, 避免菜单在展开时反复重排 */
     Q_INVOKABLE void syncMenu(const QString &trackText, bool playing, bool hasTrack,
                               bool liked, int playMode, bool windowShown,
-                              bool desktopLyricsShown, bool desktopLyricsLocked) {
+                              bool desktopLyricsShown, bool desktopLyricsLocked,
+                              int volume) {
         const QString info = trackText.isEmpty() ? QStringLiteral("未在播放") : trackText;
         if (m_nowPlaying->text()!=info) {
             m_nowPlaying->setText(info);
@@ -120,6 +136,11 @@ public:
         m_previous->setEnabled(hasTrack);
         m_next->setEnabled(hasTrack);
         m_like->setEnabled(hasTrack);
+        /* 静音项按当前音量显示: 归零时改成取消静音, 非零时显示静音 */
+        const QString muteLabel = (volume<=0) ? QStringLiteral("取消静音") : QStringLiteral("静音");
+        if (m_mute->text()!=muteLabel) {
+            m_mute->setText(muteLabel);
+        }
         const QString likeLabel = liked ? QStringLiteral("取消喜欢") : QStringLiteral("喜欢");
         if (m_like->text()!=likeLabel) {
             m_like->setText(likeLabel);
@@ -169,6 +190,13 @@ signals:
     void desktopLyricsRequested();
     /* 菜单切换桌面歌词锁定: 界面据此改写窗口的鼠标穿透状态 */
     void desktopLyricsLockRequested();
+    /* 菜单切换静音: 界面据此在零音量与静音前音量之间切换 */
+    void muteRequested();
+    /* 菜单直接打开页面: 歌词页, 设置, 主题, 关于与许可 */
+    void lyricsPageRequested();
+    void settingsRequested();
+    void themeRequested();
+    void aboutRequested();
     /* 菜单选中退出: 界面据此结束进程 */
     void quitRequested();
 
@@ -181,8 +209,13 @@ private:
     QAction *m_previous = nullptr;
     QAction *m_next = nullptr;
     QAction *m_like = nullptr;
+    QAction *m_mute = nullptr;
     QAction *m_desktopLyrics = nullptr;
     QAction *m_desktopLyricsLock = nullptr;
+    QAction *m_lyricsPage = nullptr;
+    QAction *m_settings = nullptr;
+    QAction *m_theme = nullptr;
+    QAction *m_about = nullptr;
     QAction *m_windowAction = nullptr;
     QList<QAction *> m_orderActions;
 };
