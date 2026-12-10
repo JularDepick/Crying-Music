@@ -28,6 +28,8 @@ export function writeJson(key: string, value: unknown): void {
 
 export const STORAGE_KEYS = {
   ui: "cm.ui",
+  /* 断点小记录: 只记当前曲目与位置, 队列在 IndexedDB 里 */
+  playhead: "cm.playhead",
   liked: "cm.liked",
   recent: "cm.recent",
   play: "cm.play"

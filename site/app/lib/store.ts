@@ -6,6 +6,7 @@ import { presetById, defaultThemeId, themeVars } from "./theme";
 import { searchItems } from "./search";
 import { online, isOnlineKey, singersText } from "./online";
 import { readJson, writeJson, STORAGE_KEYS } from "./storage";
+import { idbGet, idbSet, idbDelete } from "./idb";
 import { initAudio, loadAudio, playAudio, pauseAudio, stopAudio, seekAudio, setAudioVolume, audioPositionMs, audioHasSource } from "./audio";
 import type {
   Entry,
@@ -57,9 +58,80 @@ export interface AppState {
 
 const ROUTE_KEYS: RouteId[] = ["home", "likedlist", "recentlist", "settings", "theme"];
 
+/* 播放状态快照: 队列与播放顺序来自 IndexedDB, at 用于与断点小记录比新旧 */
+interface PlaybackSnapshot {
+  queue: Entry[];
+  currentKey: string;
+  playMode: PlayMode;
+  positionMs: number;
+  volume: number;
+  lastVolume: number;
+  at: number;
+  raw: unknown;
+}
+
+/* 断点小记录: 只记当前曲目与位置, 体量小, 同步写 localStorage */
+interface PlayheadSnapshot {
+  key: string;
+  positionMs: number;
+  at: number;
+}
+
+/* 旧版本与被改坏的数据都收敛成 null: 形状不对就当作没有存过 */
+function normalizePlayback(raw: unknown): PlaybackSnapshot | null {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+  const one = raw as Record<string, unknown>;
+  const queue = Array.isArray(one.queue)
+    ? (one.queue as unknown[]).map(normalizeEntry).filter((item): item is Entry => item !== null)
+    : [];
+  const mode = Number(one.playMode);
+  const playMode: PlayMode = mode === 0 || mode === 2 || mode === 3 ? mode : 1;
+  return {
+    queue,
+    currentKey: typeof one.currentKey === "string" ? one.currentKey : "",
+    playMode,
+    positionMs: Number.isFinite(Number(one.positionMs)) ? Math.max(0, Math.round(Number(one.positionMs))) : 0,
+    volume: clamp(Math.round(Number(one.volume ?? 100)) || 0, 0, 100),
+    lastVolume: clamp(Math.round(Number(one.lastVolume ?? 100)) || 100, 1, 100),
+    at: Number.isFinite(Number(one.at)) ? Number(one.at) : 0,
+    raw
+  };
+}
+
+/* JSON 序列化失败(循环引用等)时返回 null, 调用方跳过这次写盘 */
+function safeStringify(value: unknown): string | null {
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return null;
+  }
+}
+
+function normalizePlayhead(raw: unknown): PlayheadSnapshot | null {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+  const one = raw as Record<string, unknown>;
+  if (typeof one.key !== "string" || !Number.isFinite(Number(one.positionMs))) {
+    return null;
+  }
+  return {
+    key: one.key,
+    positionMs: Math.max(0, Math.round(Number(one.positionMs))),
+    at: Number.isFinite(Number(one.at)) ? Number(one.at) : 0
+  };
+}
+
 /* 播放中进度落盘的间隔: 对齐桌面播放栏每 5 秒上报一次的做法;
  * design.ts 由界面层维护, 该间隔只是 store 的内部持久化策略, 故以私有常量留在此处 */
 const PROGRESS_PERSIST_MS = 5000;
+/* 队列与播放状态的落点: 体量会随曲目数增长, 放进 IndexedDB;
+ * localStorage 只留断点这类小体量索引数据(crumb), 与偏好/喜欢/最近一起 */
+const PLAYBACK_IDB_KEY = "playback";
+/* 断点小记录: 同步写入, 页面被直接关掉时也能记住听到哪 */
+const PLAYHEAD_KEY = "cm.playhead";
 
 function defaultUi(): UiState {
   return {
@@ -151,6 +223,10 @@ export class AppStore {
   private progressTimer: number | null = null;
   /* 各存储键上次写入的文本: 用来跳过内容没变的重复写盘 */
   private persisted = new Map<string, string>();
+  /* 上一次写进 IndexedDB 的播放状态正文: 位置每秒都在变, 只在真正变化时写 */
+  private persistedPlayback: string | null = null;
+  /* 队列是否已从 IndexedDB 装载完: 装载前禁止回写, 否则会把已有队列覆盖成空 */
+  private queueLoaded = false;
   /* 用户把进度拖到末尾而停在末尾: 这一次的 ended 不再推进队列 */
   private parkedAtEnd = false;
   private loadingTimer: number | null = null;
@@ -226,35 +302,18 @@ export class AppStore {
     const recent = (Array.isArray(recentRaw) ? recentRaw : []).filter(
       (one): one is string => typeof one === "string" && isOnlineKey(one)
     );
-    const savedPlayRaw = readJson<unknown>(STORAGE_KEYS.play, {});
-    const savedPlay: Record<string, unknown> =
-      savedPlayRaw !== null && typeof savedPlayRaw === "object" && !Array.isArray(savedPlayRaw)
-        ? (savedPlayRaw as Record<string, unknown>)
-        : {};
-    const queue = Array.isArray(savedPlay.queue)
-      ? (savedPlay.queue as unknown[]).map(normalizeEntry).filter((one): one is Entry => one !== null)
-      : [];
-    const mode = Number(savedPlay.playMode);
-    const playMode: PlayMode = mode === 0 || mode === 2 || mode === 3 ? mode : 1;
-    const currentKey = typeof savedPlay.currentKey === "string" ? savedPlay.currentKey : "";
-
+    /* 偏好与两张索引表是小体量数据, 同步读; 队列在 IndexedDB 里, 由 loadPlayback 异步补上 */
     this.state = {
       ...this.state,
       ui,
       liked,
       recent,
-      queue,
-      currentKey: queue.some((one) => one.key === currentKey) ? currentKey : "",
-      playMode,
-      positionMs: Number(savedPlay.positionMs) || 0,
-      volume: clamp(Math.round(Number(savedPlay.volume ?? 100)) || 0, 0, 100),
-      lastVolume: clamp(Math.round(Number(savedPlay.lastVolume ?? 100)) || 100, 1, 100),
-      page: ui.page,
-      durationMs: (queue.find((one) => one.key === currentKey)?.duration ?? 0) * 1000
+      page: ui.page
     };
 
-    /* 先接上音频内核, 再按曲库就绪状态补取源, 避免恢复成功但播放器尚未创建 */
+    /* 先接上音频内核, 播放状态随后异步到位, 不阻塞首屏 */
     this.initMedia();
+    void this.loadPlayback();
     online.subscribe(() => {
       this.bumpOnline();
       if (online.loadState === 2 && this.state.currentKey !== "" && this.candidates.length === 0 && !this.restoring) {
@@ -267,6 +326,53 @@ export class AppStore {
       this.watchCatalog("在线曲库已就绪");
     }
     this.emit();
+  }
+
+  /* 播放状态装载: 队列与播放顺序来自 IndexedDB, 断点来自 localStorage 的小记录;
+   * 旧版本把整份队列放在 localStorage, 首次启动时迁移过来并删掉旧键 */
+  private async loadPlayback(): Promise<void> {
+    let snapshot = normalizePlayback(await idbGet(PLAYBACK_IDB_KEY));
+    if (snapshot === null) {
+      const legacy = normalizePlayback(readJson<unknown>(STORAGE_KEYS.play, null));
+      if (legacy !== null) {
+        snapshot = legacy;
+        /* 迁移成功才删旧键: 写不进 IndexedDB 时继续用 localStorage 兜底 */
+        if ((await idbSet(PLAYBACK_IDB_KEY, legacy.raw)) === true) {
+          try {
+            window.localStorage.removeItem(STORAGE_KEYS.play);
+          } catch {
+            /* 删不掉也不影响, 下次启动仍会按同一份迁移, 结果一致 */
+          }
+        }
+      }
+    }
+    if (snapshot !== null) {
+      const { queue } = snapshot;
+      let currentKey = snapshot.currentKey;
+      let positionMs = snapshot.positionMs;
+      /* 断点小记录可能比整份队列新(页面被直接关掉时它先落盘), 以新的为准 */
+      const head = normalizePlayhead(readJson<unknown>(PLAYHEAD_KEY, null));
+      if (head !== null && head.at > snapshot.at && queue.some((one) => one.key === head.key)) {
+        currentKey = head.key;
+        positionMs = head.positionMs;
+      }
+      this.state = {
+        ...this.state,
+        queue,
+        currentKey: queue.some((one) => one.key === currentKey) ? currentKey : "",
+        playMode: snapshot.playMode,
+        positionMs,
+        volume: snapshot.volume,
+        lastVolume: snapshot.lastVolume,
+        durationMs: (queue.find((one) => one.key === currentKey)?.duration ?? 0) * 1000
+      };
+    }
+    this.queueLoaded = true;
+    this.emit();
+    /* 队列到位才可能恢复断点: 曲库已就绪时直接接上音频源 */
+    if (this.state.currentKey !== "" && online.loadState === 2 && this.candidates.length === 0 && !this.restoring) {
+      void this.restorePlayback();
+    }
   }
 
   /* 主题变量同时挂到根元素, 页面外的滚动区域也跟随主题底色 */
@@ -330,22 +436,52 @@ export class AppStore {
     }, 250);
   }
 
-  /* 落盘: 只写内容真的变了的键. 播放中每 5 秒都会调用, 全量重写 4 个键没有必要 */
+  /* 落盘: 只写内容真的变了的键. 播放中每 5 秒都会调用, 全量重写没有必要 */
   persistNow(): void {
     this.persistKey("ui", this.state.ui);
     this.persistKey("liked", this.state.liked);
     this.persistKey("recent", this.state.recent);
-    this.persistKey("play", {
+    this.persistPlayback();
+  }
+
+  /* 播放状态的落点分工: 队列体量随曲目数增长, 写 IndexedDB;
+   * 断点只有几十字节, 同步写 localStorage, 页面被直接关掉时也不丢 */
+  private persistPlayback(): void {
+    /* 队列还没装载完就写会把已有队列清空, 必须等 loadPlayback 结束 */
+    if (!this.queueLoaded) {
+      return;
+    }
+    const head: PlayheadSnapshot = {
+      key: this.state.currentKey,
+      positionMs: Math.round(this.state.positionMs),
+      at: Date.now()
+    };
+    this.persistKey("playhead", head);
+
+    const body = {
       queue: this.state.queue,
       currentKey: this.state.currentKey,
       playMode: this.state.playMode,
-      positionMs: Math.round(this.state.positionMs),
+      positionMs: head.positionMs,
       volume: this.state.volume,
       lastVolume: this.state.lastVolume
+    };
+    const text = safeStringify(body);
+    if (text === null || text === this.persistedPlayback) {
+      return;
+    }
+    this.persistedPlayback = text;
+    const payload = { ...body, at: head.at };
+    void idbSet(PLAYBACK_IDB_KEY, payload).then((ok) => {
+      if (ok) {
+        return;
+      }
+      /* IndexedDB 不可用时退回 localStorage, 下次启动仍能读回来 */
+      writeJson(STORAGE_KEYS.play, payload);
     });
   }
 
-  private persistKey(key: "ui" | "liked" | "recent" | "play", value: unknown): void {
+  private persistKey(key: "ui" | "liked" | "recent" | "playhead", value: unknown): void {
     let text: string;
     try {
       text = JSON.stringify(value);

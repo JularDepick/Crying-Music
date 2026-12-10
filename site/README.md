@@ -44,6 +44,8 @@ pnpm typecheck
 - TypeScript 严格模式
 - 手写 CSS, 设计令牌集中在根元素变量, 组件样式就近使用 CSS Modules
 - 零额外运行时依赖, 动画只使用 CSS 过渡与 CSS 关键帧
+- 本地数据分工: 偏好, 喜欢与最近是索引性小数据, 断点只记一首曲目与位置, 都放 localStorage;
+  播放队列随曲目数增长, 放 IndexedDB, 浏览器不提供时自动退回 localStorage
 
 ## 目录结构
 
