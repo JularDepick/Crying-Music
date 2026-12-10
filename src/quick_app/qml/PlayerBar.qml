@@ -120,6 +120,22 @@ Rectangle {
             stampSlider.value=Math.floor(root.thePlayer.position/1000);
         }
     }
+    /* 换歌时曲名上浮的起始偏移(像素): 只做入场位移, 不参与布局 */
+    readonly property int titleIntroOffset: 3;
+    /* 曲名与歌手换文本时的入场: 淡入并上浮收拢; 关闭过渡时直接落到终态, 与改动前一致 */
+    function playTitleIntro() {
+        titleFadeAnim.stop();
+        titleRiseAnim.stop();
+        if(Motion.active!==true) {
+            playingTitleText.opacity=1;
+            playingTitleText.y=0;
+            return;
+        }
+        playingTitleText.opacity=0;
+        playingTitleText.y=root.titleIntroOffset;
+        titleFadeAnim.start();
+        titleRiseAnim.start();
+    }
     /* 播放进度节流上报: 播放中每 5 秒把当前位置写入枢纽, 供落盘与断点恢复 */
     Timer {
         id: positionReport;
@@ -169,10 +185,10 @@ Rectangle {
             anchors.margins: 12.5;
             width: height;
             radius: 5;
-            CoverImage {
-                id: lyricsOpenerImage;
-                cornerRadius: 5;
-                outlineWidth: 0;
+            /* 封面叠层: 底层是已经稳定的当前封面, 上层承载待换的新封面, 加载完成后交叉淡入;
+             * 新图未就绪时底层旧图始终完全可见, 因此不会闪白, 连点下一曲也不会残留旧图 */
+            Item {
+                id: coverStack;
                 anchors.fill: parent;
                 /* 封面跟随当前播放项: 优先条目自带的封面路径, 其次按封面名取在线封面缓存,
                  * 都没有时回退应用图标; 本地条目与未播放时都走回退 */
@@ -182,13 +198,120 @@ Rectangle {
                                               ? String(playingEntry["absipath"])
                                               :(coverName!=="" && Server.coverCache[coverName]!==undefined
                                                 ? String(Server.coverCache[coverName]):"qrc:/favicon.png")));
+                /* 底层已经落定的图源: 上层淡入收尾时把同一图源交给底层 */
+                property string settledSource: "";
+                /* 上层是否正在等新图加载完成, 以及是否正在淡入 */
+                property bool pending: false;
+                property bool fading: false;
                 /* 换歌时按需请求封面: 已缓存或本进程已失败时 requestCover 直接返回 */
                 onCoverNameChanged: {
                     if(coverName!=="") {
                         Server.requestCover(coverName);
                     }
                 }
-                source: coverSource;
+                onCoverSourceChanged: {
+                    applySource(coverSource);
+                }
+                /* 首帧直接落在底层, 不在启动时补一次淡入 */
+                Component.onCompleted: {
+                    settle(coverSource);
+                }
+                /* 收尾: 图源落到瞬时可见的底层, 上层清空并回到全透明, 不留半透明残留 */
+                function settle(src) {
+                    coverFade.stop();
+                    pending=false;
+                    fading=false;
+                    coverBase.source=src;
+                    coverBase.opacity=1;
+                    coverIncoming.opacity=0;
+                    coverIncoming.source="";
+                    settledSource=src;
+                }
+                /* 取消还在等待或淡入的上层, 图源回到已经落定的那张时用 */
+                function cancelIncoming() {
+                    coverFade.stop();
+                    pending=false;
+                    fading=false;
+                    coverIncoming.opacity=0;
+                    coverIncoming.source="";
+                }
+                /* 换图: 关闭过渡时直接瞬时切换, 与改动前一致; 开启时先让上层加载 */
+                function applySource(src) {
+                    var s=(src===undefined || src===null? "":String(src));
+                    if(Motion.active!==true) {
+                        settle(s);
+                        return;
+                    }
+                    if(s===settledSource) {
+                        if(pending===true || fading===true) {
+                            cancelIncoming();
+                        }
+                        return;
+                    }
+                    if(s===coverIncoming.source && (pending===true || fading===true)) {
+                        tryPending();
+                        return;
+                    }
+                    coverFade.stop();
+                    pending=true;
+                    fading=false;
+                    coverIncoming.opacity=0;
+                    coverIncoming.source=s;
+                    tryPending();
+                }
+                /* 新图就绪才开始交叉淡入; 加载失败时回退应用图标, 不让上层卡在半透明 */
+                function tryPending() {
+                    if(pending!==true) {
+                        return;
+                    }
+                    if(coverIncoming.status===Image.Error) {
+                        settle("qrc:/favicon.png");
+                        return;
+                    }
+                    if(coverIncoming.status!==Image.Ready) {
+                        return;
+                    }
+                    pending=false;
+                    fading=true;
+                    coverFade.restart();
+                }
+                CoverImage {
+                    id: coverBase;
+                    anchors.fill: parent;
+                    cornerRadius: 5;
+                    outlineWidth: 0;
+                }
+                CoverImage {
+                    id: coverIncoming;
+                    anchors.fill: parent;
+                    cornerRadius: 5;
+                    outlineWidth: 0;
+                    opacity: 0;
+                    onStatusChanged: {
+                        coverStack.tryPending();
+                    }
+                }
+                NumberAnimation {
+                    id: coverFade;
+                    target: coverIncoming;
+                    property: "opacity";
+                    from: 0;
+                    to: 1;
+                    duration: Motion.base;
+                    easing.type: Motion.easeStandard;
+                    onFinished: {
+                        coverStack.settle(coverIncoming.source);
+                    }
+                }
+                /* 过渡总开关被关掉时, 把停在半途的淡入收尾成瞬时切换 */
+                Connections {
+                    target: Motion;
+                    function onActiveChanged() {
+                        if(Motion.active!==true) {
+                            coverStack.settle(coverStack.coverSource);
+                        }
+                    }
+                }
             }
             CustomButtonA {
                 id: lyricsOpenerBtn;
@@ -262,9 +385,10 @@ Rectangle {
                         /* 曲名与歌手取自播放模块, 未在播放时用占位文本 */
                         property string song: (root.thePlayer.playingTitle===""? "曲名":root.thePlayer.playingTitle);
                         property string singer: (root.thePlayer.playingTitle===""? "歌手":root.thePlayer.playingSinger);
-                        /* 换歌或换文本时回到开头, 避免停在上一次的滚动位置 */
+                        /* 换歌或换文本时回到开头并重放一次入场, 避免停在上一次的滚动位置 */
                         onTextChanged: {
                             x=0;
+                            root.playTitleIntro();
                         }
                         /* 轮播: 开头停 1s, 滚到文本末尾, 末尾停 1s, 再滚回开头, 如此往复 */
                         SequentialAnimation {
@@ -293,6 +417,25 @@ Rectangle {
                             PauseAnimation {
                                 duration: 1000;
                             }
+                        }
+                        /* 换文本时的入场: 只动不透明度与 y, 不碰跑马灯占用的 x */
+                        NumberAnimation {
+                            id: titleFadeAnim;
+                            target: playingTitleText;
+                            property: "opacity";
+                            from: 0;
+                            to: 1;
+                            duration: Motion.fast;
+                            easing.type: Motion.easeStandard;
+                        }
+                        NumberAnimation {
+                            id: titleRiseAnim;
+                            target: playingTitleText;
+                            property: "y";
+                            from: root.titleIntroOffset;
+                            to: 0;
+                            duration: Motion.fast;
+                            easing.type: Motion.easeStandard;
                         }
                     }
                 }
