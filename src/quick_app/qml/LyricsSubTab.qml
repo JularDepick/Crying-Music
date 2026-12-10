@@ -229,6 +229,9 @@ Rectangle {
         spacing: 12;
         clip: true;
         boundsBehavior: Flickable.StopAtBounds;
+        /* 换歌过渡的纵向位移: 只作用于渲染, 不改内容 y 与锚定偏移, 也不动滚动位置 */
+        property real entryShift: 0;
+        transform: Translate { y: lyricView.entryShift; }
         /* 首尾留白: 让第一行与最后一行也能落到锚定线上, 否则 ListView 会把内容顶到边界 */
         header: Item {
             width: lyricView.width;
@@ -344,7 +347,19 @@ Rectangle {
         color: Define.mainAreaColor;
         border.color: Define.subGrey;
         border.width: 1;
-        visible: playerBarSubone.listVisible;
+        /* 展开与收起过渡: 只动不透明度与横向位移, 与主界面播放列表面板同一做法;
+         * 收起动画走完才真正不可见, 关闭过渡时长取 0 即瞬时, 与没有过渡时一致 */
+        opacity: (playerBarSubone.listVisible===true? 1:0);
+        visible: (playerBarSubone.listVisible===true || opacity>0.01);
+        Behavior on opacity {
+            NumberAnimation { duration: Motion.base; easing.type: Motion.easeStandard; }
+        }
+        transform: Translate {
+            x: (playerBarSubone.listVisible===true? 0:28);
+            Behavior on x {
+                NumberAnimation { duration: Motion.base; easing.type: Motion.easeStandard; }
+            }
+        }
         /* 收起时复位面板里清空按钮的确认态: 可见性切换发生在这层外壳上, 子项自身恒可见 */
         onVisibleChanged: {
             if(visible!==true) {
@@ -664,6 +679,7 @@ Rectangle {
         root.userScrolled=false;
         reanchorTimer.stop();
         if(playingLyricsName==="") {
+            root._swapAfterLines=true;
             lyricLines=[];
             currentLine=-1;
             currentWord=-1;
@@ -700,6 +716,8 @@ Rectangle {
     /* 读盘并解析歌词: 没有缓存时清空显示, 缓存就绪时由 lyricsUpdated 再次触发;
      * 本地曲目没有可读的歌词文件时给一行占位文本, 在线曲目仍按空歌词处理 */
     function loadLyricText() {
+        /* 换曲与换歌词文本都从这里替换模型: 置位后由列表变化触发一次进场过渡 */
+        root._swapAfterLines=true;
         var path=(activeLyricsName===""? "":Server.lyricsPathOf(activeLyricsName));
         if(path==="") {
             if(root.isLocalPlaying()===true) {
@@ -1487,58 +1505,147 @@ Rectangle {
             root.barVisible=true;
         }
     }
-    /* 进入与退出过渡: 整页只动不透明度, 退场走完才收起;
-     * 关闭过渡时直接切换可见性, 与没有过渡时一致 */
+    /* 进入与退出过渡: 整页同时动不透明度与整体缩放, 缩放以中心为原点且只作用于视觉层,
+     * 不改任何子项的布局与歌词滚动偏移; 退场走完才收起;
+     * 关闭过渡时时长取 0 即瞬时切换, 行为与改动前一致 */
     property bool closing: false;
-    NumberAnimation {
-        id: lyricFadeIn;
-        target: root;
-        property: "opacity";
-        from: 0;
-        to: 1;
-        duration: Motion.slow;
-        easing.type: Motion.easeEnter;
+    /* 是否正处在进场过渡中: 期间换歌不再叠一层歌词列过渡 */
+    property bool opening: false;
+    ParallelAnimation {
+        id: lyricEnterAnim;
+        NumberAnimation {
+            target: root;
+            property: "opacity";
+            from: 0;
+            to: 1;
+            duration: Motion.slow;
+            easing.type: Motion.easeEnter;
+        }
+        NumberAnimation {
+            target: root;
+            property: "scale";
+            from: 0.97;
+            to: 1;
+            duration: Motion.slow;
+            easing.type: Motion.easeEnter;
+        }
+        /* 进场结束回到满不透明与原始缩放, 不残留变换影响点击命中 */
+        onFinished: {
+            root.opening=false;
+            root.opacity=1;
+            root.scale=1;
+        }
     }
-    NumberAnimation {
-        id: lyricFadeOut;
-        target: root;
-        property: "opacity";
-        from: 1;
-        to: 0;
-        duration: Motion.slow;
-        easing.type: Motion.easeExit;
+    ParallelAnimation {
+        id: lyricExitAnim;
+        NumberAnimation {
+            target: root;
+            property: "opacity";
+            to: 0;
+            duration: Motion.slow;
+            easing.type: Motion.easeExit;
+        }
+        NumberAnimation {
+            target: root;
+            property: "scale";
+            to: 0.97;
+            duration: Motion.slow;
+            easing.type: Motion.easeExit;
+        }
+        /* 退场走完才真正隐藏, 隐藏后复位到下一次打开的基准 */
         onFinished: {
             root.closing=false;
             root.visible=false;
+            root.opacity=1;
+            root.scale=1;
         }
     }
-    /* 关闭过渡时把可能停在半途的不透明度复位 */
+    /* 换歌与换词的过渡: 歌词列整体短暂淡入并轻微上移, 时长取中档 */
+    ParallelAnimation {
+        id: lyricSwapAnim;
+        NumberAnimation {
+            target: lyricView;
+            property: "opacity";
+            from: 0.55;
+            to: 1;
+            duration: Motion.base;
+            easing.type: Motion.easeEnter;
+        }
+        NumberAnimation {
+            target: lyricView;
+            property: "entryShift";
+            from: 4;
+            to: 0;
+            duration: Motion.base;
+            easing.type: Motion.easeEnter;
+        }
+        onFinished: {
+            lyricView.opacity=1;
+            lyricView.entryShift=0;
+        }
+    }
+    /* 关闭过渡时把可能停在半途的不透明度, 缩放与歌词列位移复位 */
     Connections {
         target: Motion;
         function onActiveChanged() {
             if(Motion.active===true) {
                 return;
             }
-            lyricFadeIn.stop();
-            lyricFadeOut.stop();
+            lyricEnterAnim.stop();
+            lyricExitAnim.stop();
+            lyricSwapAnim.stop();
+            root.opening=false;
             root.opacity=1;
+            root.scale=1;
+            lyricView.opacity=1;
+            lyricView.entryShift=0;
             if(root.closing===true) {
                 root.closing=false;
                 root.visible=false;
             }
         }
     }
+    /* 换曲与换歌词文本导致模型替换时, 歌词列做一次进场;
+     * 流式补行与逐字进度都会逐次改动列表, 不置这一位就不放过场 */
+    property bool _swapAfterLines: false;
+    onLyricLinesChanged: {
+        if(root._swapAfterLines!==true) {
+            return;
+        }
+        root._swapAfterLines=false;
+        root.flashLyricSwap();
+    }
+    /* 换歌过渡: 页面不在前台或正在开合时不叠这一层;
+     * 关闭过渡时直接取终值, 不留下半透明与位移 */
+    function flashLyricSwap() {
+        lyricSwapAnim.stop();
+        if(Motion.active!==true || root.visible!==true
+           || root.opening===true || root.closing===true) {
+            lyricView.opacity=1;
+            lyricView.entryShift=0;
+            return false;
+        }
+        lyricView.opacity=0.55;
+        lyricView.entryShift=4;
+        lyricSwapAnim.restart();
+        return true;
+    }
     function show() {
         closing=false;
-        lyricFadeOut.stop();
+        lyricExitAnim.stop();
         if(Motion.active!==true) {
+            opening=false;
             opacity=1;
+            scale=1;
             visible=true;
             return;
         }
+        /* 先置进场标记再显示: 显示时同步歌词引起的模型替换不再叠一层换歌过渡 */
+        opening=true;
         opacity=0;
+        scale=0.97;
         visible=true;
-        lyricFadeIn.restart();
+        lyricEnterAnim.restart();
     }
     function hide() {
         if(visible!==true) {
@@ -1547,13 +1654,17 @@ Rectangle {
         root.closeMenu();
         playerBarSubone.prepareHide();
         if(Motion.active!==true) {
+            closing=false;
+            opening=false;
             opacity=1;
+            scale=1;
             visible=false;
             return;
         }
         closing=true;
-        lyricFadeIn.stop();
-        lyricFadeOut.restart();
+        opening=false;
+        lyricEnterAnim.stop();
+        lyricExitAnim.restart();
     }
     function tshow() {
         if(visible===true && closing!==true) {
