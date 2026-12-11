@@ -1099,8 +1099,9 @@ ApplicationWindow {
             return;
         }
         window.contentItem.opacity=0;
-        window.contentItem.scale=0.97;
+        window.contentItem.scale=0.94;
         windowEnterAnim.restart();
+        Assist.dlog("界面","窗口进场过渡");
     }
     /* 最大化/还原/全屏/从最小化恢复: 做一次轻微的放大进场, 不重新淡入整页 */
     function popWindowMotion() {
@@ -1109,6 +1110,7 @@ ApplicationWindow {
             return;
         }
         windowPopAnim.restart();
+        Assist.dlog("界面","窗口状态切换过渡");
     }
     /* 托盘里跳到某个页面: 窗口收起或最小化时先把主窗口叫回来 */
     function revealForPage() {
@@ -1216,7 +1218,7 @@ ApplicationWindow {
         NumberAnimation {
             target: window.contentItem;
             property: "scale";
-            from: 0.97;
+            from: 0.94;
             to: 1;
             duration: Motion.slow;
             easing.type: Motion.easeEnter;
@@ -1238,7 +1240,7 @@ ApplicationWindow {
             target: window.contentItem;
             property: "scale";
             from: 1;
-            to: 0.97;
+            to: 0.94;
             duration: Motion.fast;
             easing.type: Motion.easeExit;
         }
@@ -1256,7 +1258,7 @@ ApplicationWindow {
         id: windowPopAnim;
         target: window.contentItem;
         property: "scale";
-        from: 0.985;
+        from: 0.96;
         to: 1;
         duration: Motion.base;
         easing.type: Motion.easeEnter;

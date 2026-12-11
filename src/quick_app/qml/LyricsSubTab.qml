@@ -1524,7 +1524,7 @@ Rectangle {
         NumberAnimation {
             target: root;
             property: "scale";
-            from: 0.97;
+            from: 0.92;
             to: 1;
             duration: Motion.slow;
             easing.type: Motion.easeEnter;
@@ -1548,7 +1548,7 @@ Rectangle {
         NumberAnimation {
             target: root;
             property: "scale";
-            to: 0.97;
+            to: 0.92;
             duration: Motion.slow;
             easing.type: Motion.easeExit;
         }
@@ -1643,7 +1643,7 @@ Rectangle {
         /* 先置进场标记再显示: 显示时同步歌词引起的模型替换不再叠一层换歌过渡 */
         opening=true;
         opacity=0;
-        scale=0.97;
+        scale=0.92;
         visible=true;
         lyricEnterAnim.restart();
     }
