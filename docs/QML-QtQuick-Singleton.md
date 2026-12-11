@@ -4,9 +4,9 @@
 
 ---
 
-## 一、机制总览
+## 一 机制总览
 
-QML 单例指每个 QML 引擎维度最多创建一次的类型实例,生命周期与引擎一致。注册链路由三个条件协同构成,缺一不可
+QML 单例指每个 QML 引擎维度最多创建一次的类型实例,生命周期与引擎一致. 注册链路由三个条件协同构成,缺一不可
 
 | 注册条件 | 所在位置 | 作用 |
 |:---:|:---:|:---:|
@@ -14,11 +14,11 @@ QML 单例指每个 QML 引擎维度最多创建一次的类型实例,生命周�
 | `QT_QML_SINGLETON_TYPE TRUE` 文件属性 | CMakeLists.txt(`qt_add_qml_module` 体系) | 使构建工具在生成的 qmldir 中写入 singleton 条目 |
 | `singleton` 前缀条目 | qmldir | 运行时引擎识别该类型为单例的依据 |
 
-单例注册可完全由 QML 源文件声明与构建期配置完成,不依赖 C++ 注册代码。全局共享的常量配置、分组相关数据等状态适合以单例承载,相比上下文属性具备类型信息,可被 QML Language Server 等工具识别
+单例注册可完全由 QML 源文件声明与构建期配置完成,不依赖 C++ 注册代码. 全局共享的常量配置, 分组相关数据等状态适合以单例承载,相比上下文属性具备类型信息,可被 QML Language Server 等工具识别
 
 ---
 
-## 二、注册方式
+## 二 注册方式
 
 ### 1. QML 源文件声明
 
@@ -78,7 +78,7 @@ singleton GlobalConfig 1.0 GlobalConfig.qml
 MyItem 1.0 MyItem.qml
 ```
 
-注册落地点即 qmldir 中的 `singleton` 前缀条目,两条构建路线的产物形式一致。单例也可与 C++ 插件类型混合声明于同一 qmldir
+注册落地点即 qmldir 中的 `singleton` 前缀条目,两条构建路线的产物形式一致. 单例也可与 C++ 插件类型混合声明于同一 qmldir
 
 ### 4. 验证方法
 
@@ -90,7 +90,7 @@ singleton GlobalConfig 1.0 GlobalConfig.qml
 
 ---
 
-## 三、使用方式
+## 三 使用方式
 
 模块导入后按名访问
 
@@ -109,7 +109,7 @@ Item {
 
 ---
 
-## 四、常见遗漏与注意事项
+## 四 常见遗漏与注意事项
 
 - 仅有 `pragma Singleton` 而缺少注册条目时,构建产物 qmldir 中该类型仍为普通条目,不构成单例,此为最常见遗漏,务必以生成的 qmldir 的 `singleton` 行作为验收
 - 设置属性与调用 `qt_add_qml_module` 的顺序颠倒会导致注册失效
@@ -119,15 +119,15 @@ Item {
 
 ---
 
-## 五、其他注册途径(C++ 侧)
+## 五 其他注册途径(C++ 侧)
 
 - Qt 6 推荐 `QML_SINGLETON` 与 `QML_ELEMENT` 宏组合,声明式注册 C++ 类为单例(`QML_NAMED_ELEMENT` 只是给类型改名的替代写法); 非默认可构造类需提供静态工厂 `create(QQmlEngine*, QJSEngine*)`, 或用 `QQmlEngine::setExternalSingletonInstance` 注入已有实例
-- 旧式命令式 API 为 `qmlRegisterSingletonType` 与 `qmlRegisterSingletonInstance`,在 Qt 6 中作为备选,存在类型信息缺失、工具不友好的问题
+- 旧式命令式 API 为 `qmlRegisterSingletonType` 与 `qmlRegisterSingletonInstance`,在 Qt 6 中作为备选,存在类型信息缺失, 工具不友好的问题
 - C++ 侧注册与 QML 声明式注册按需二选一,不必混用
 
 ---
 
-## 六、参考
+## 六 参考
 
 - Qt 官方文档 QML 单例指南,https://doc.qt.io/qt-6/zh/qml-singleton.html
 - Qt 官方文档 qmldir 模块说明,https://doc.qt.io/qt-6/qtqml-modules-qmldir.html
