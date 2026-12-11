@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /* 设置: 歌词, 按键绑定, 关于与许可三组; 桌面端的播放策略与下载分组不适用于 web 端 */
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from "vue";
 import { useApp } from "@/composables/useApp";
+import { rememberScroll, recallScroll, hasScroll } from "@/lib/scrollMemo";
 import { appInfo, authorInfo, design } from "@/lib/design";
 import { online } from "@/lib/online";
 import type { CacheUsage } from "@/lib/online";
@@ -42,6 +43,23 @@ const bump = () => void state.value;
 
 const tab = computed(() => state.value.settingsTab);
 const scrollRef = ref<HTMLDivElement | null>(null);
+
+/* 设置页滚动位置: 按分类各记一份, 切分类或离开设置页再回来时还原 */
+const scrollKeyOf = (id: string) => "settings:" + id;
+const saveScroll = () => {
+  const el = scrollRef.value;
+  if (el !== null) {
+    rememberScroll(scrollKeyOf(tab.value), el.scrollTop);
+  }
+};
+const restoreScroll = () => {
+  const el = scrollRef.value;
+  if (el === null) {
+    return;
+  }
+  const key = scrollKeyOf(tab.value);
+  el.scrollTop = hasScroll(key) ? recallScroll(key) : 0;
+};
 /* 正在录制的动作 id 与按下中的组合键预览 */
 const capturing = ref("");
 const preview = ref("");
@@ -195,10 +213,18 @@ const onClearLyrics = () => {
   void online.clearLyrics().then(refreshUsage);
 };
 
-onMounted(refreshUsage);
-/* 切到设置页的任一分类时重取一次, 缓存规模可能已在别的页面变化 */
-watch(tab, () => {
+onMounted(() => {
   refreshUsage();
+  /* 离开设置页再回来时回到上次所在的滚动位置 */
+  void nextTick(restoreScroll);
+});
+onBeforeUnmount(saveScroll);
+/* 切到设置页的任一分类时重取一次, 缓存规模可能已在别的页面变化;
+ * 同时先存下上一分类的位置, 再还原这一分类的位置 */
+watch(tab, (_next, prev) => {
+  rememberScroll(scrollKeyOf(prev), scrollRef.value?.scrollTop ?? 0);
+  refreshUsage();
+  void nextTick(restoreScroll);
 });
 </script>
 

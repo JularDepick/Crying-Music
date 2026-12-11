@@ -14,6 +14,7 @@ import {
 } from "vue";
 import { useApp } from "@/composables/useApp";
 import { online } from "@/lib/online";
+import { rememberScroll, recallScroll, hasScroll } from "@/lib/scrollMemo";
 import type { Entry } from "@/lib/types";
 import styles from "./list.module.css";
 
@@ -96,9 +97,44 @@ const releaseQueuedCovers = () => {
   online.releaseUnownedCovers();
 };
 
+/* 列表滚动位置: 按列表标识各记一份, 切页与切列表离开时记下, 回来时还原;
+ * 有定位请求时以定位为准, 不还原旧位置 */
+const scrollKey = () => "list:" + props.listId;
+let scrollRestored = false;
+const restoreScroll = () => {
+  const el = scrollRef.value;
+  if (el === null || scrollRestored) {
+    return;
+  }
+  const locate = slice.value.locate;
+  if (locate !== null && locate.listId === props.listId) {
+    scrollRestored = true;
+    return;
+  }
+  const key = scrollKey();
+  if (!hasScroll(key)) {
+    scrollRestored = true;
+    return;
+  }
+  const top = recallScroll(key);
+  if (top > 0 && el.scrollHeight <= el.clientHeight) {
+    return;
+  }
+  el.scrollTop = top;
+  scrollTop.value = el.scrollTop;
+  scrollRestored = true;
+};
+watch(
+  () => props.entries,
+  () => {
+    void nextTick(restoreScroll);
+  }
+);
+
 onMounted(() => {
   /* 定位请求可能在列表挂载前就已写入, 初始值不触发 watch, 挂载后主动消费一次 */
   void nextTick(consumeLocate);
+  void nextTick(restoreScroll);
   const el = scrollRef.value;
   if (el === null) {
     return;
@@ -111,6 +147,10 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  const el = scrollRef.value;
+  if (el !== null) {
+    rememberScroll(scrollKey(), el.scrollTop);
+  }
   releaseQueuedCovers();
 });
 
@@ -123,14 +163,22 @@ onUnmounted(() => {
 
 const onScroll = () => {
   scrollTop.value = scrollRef.value?.scrollTop ?? 0;
+  rememberScroll(scrollKey(), scrollTop.value);
 };
 
 /* 只在搜索结果回跳时滚动定位, 普通单击选中不滚动列表 */
 const locate = computed(() => slice.value.locate);
 watch([locate, () => props.listId, () => props.entries], consumeLocate, { flush: "post" });
 
-/* 列表标识变化即换了一份列表, 先撤掉上一份的排队请求再渲染新行 */
-watch(() => props.listId, releaseQueuedCovers);
+/* 列表标识变化即换了一份列表, 先撤掉上一份的排队请求再渲染新行, 并重新尝试还原滚动位置 */
+watch(
+  () => props.listId,
+  () => {
+    scrollRestored = false;
+    releaseQueuedCovers();
+    void nextTick(restoreScroll);
+  }
+);
 
 const playingIndex = computed(() => {
   slice.value;

@@ -17,6 +17,7 @@ import { useApp } from "@/composables/useApp";
 import { useCover } from "@/composables/useCover";
 import { online } from "@/lib/online";
 import { design } from "@/lib/design";
+import { rememberScroll, recallScroll, hasScroll } from "@/lib/scrollMemo";
 import type { SortState } from "@/lib/store";
 import type { Entry } from "@/lib/types";
 import Icon from "./Icon.vue";
@@ -184,6 +185,43 @@ const consumeLocate = () => {
   store.clearLocate();
 };
 
+/* 网格滚动位置: 切页离开时记下, 回来时还原; 内容还没到时等条目到位再还原 */
+const SCROLL_KEY = "home-grid";
+let scrollRestored = false;
+const restoreScroll = () => {
+  const el = scrollRef.value;
+  if (el === null || scrollRestored) {
+    return;
+  }
+  if (!hasScroll(SCROLL_KEY)) {
+    scrollRestored = true;
+    return;
+  }
+  const top = recallScroll(SCROLL_KEY);
+  /* 内容高度还不够时先还原不出来, 等条目变化再试 */
+  if (top > 0 && el.scrollHeight <= el.clientHeight) {
+    return;
+  }
+  el.scrollTop = top;
+  scrollTop.value = el.scrollTop;
+  scrollRestored = true;
+};
+onMounted(() => {
+  void nextTick(restoreScroll);
+});
+watch(
+  () => entries.value.length,
+  () => {
+    void nextTick(restoreScroll);
+  }
+);
+onBeforeUnmount(() => {
+  const el = scrollRef.value;
+  if (el !== null) {
+    rememberScroll(SCROLL_KEY, el.scrollTop);
+  }
+});
+
 /* 只在定位请求变化时滚动网格, 普通单击卡片不滚动; 等渲染完成再换算行高 */
 watch(locate, consumeLocate, { flush: "post" });
 
@@ -194,6 +232,8 @@ onMounted(() => {
 
 const onScroll = (event: Event) => {
   scrollTop.value = (event.currentTarget as HTMLDivElement).scrollTop;
+  /* 滚动即记: 关闭与切页都不必再靠卸载时机 */
+  rememberScroll(SCROLL_KEY, scrollTop.value);
 };
 const playAll = () => {
   void store.playAll(entries.value, entries.value[0].key);

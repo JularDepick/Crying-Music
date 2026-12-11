@@ -1,13 +1,31 @@
 <script setup lang="ts">
 /* 主题页: 六套预设, 点选即换肤并记为界面偏好 */
-import { computed, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { presets } from "@/lib/theme";
+import { rememberScroll, recallScroll } from "@/lib/scrollMemo";
 import { useApp } from "@/composables/useApp";
 import styles from "./list.module.css";
 
 const { state, store } = useApp();
 const scrollRef = ref<HTMLDivElement | null>(null);
 const current = computed(() => state.value.ui.themeId);
+
+/* 主题页滚动位置: 离开时记下, 回来时还原 */
+const SCROLL_KEY = "theme-page";
+onMounted(() => {
+  void nextTick(() => {
+    const el = scrollRef.value;
+    if (el !== null) {
+      el.scrollTop = recallScroll(SCROLL_KEY);
+    }
+  });
+});
+onBeforeUnmount(() => {
+  const el = scrollRef.value;
+  if (el !== null) {
+    rememberScroll(SCROLL_KEY, el.scrollTop);
+  }
+});
 </script>
 
 <template>

@@ -1,11 +1,12 @@
 <script setup lang="ts">
 /* 播放列表面板: 主界面与歌词页各一份实例, 头部开关由宿主给出 */
-import { computed, getCurrentInstance, onMounted, ref, watch } from "vue";
+import { computed, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useApp } from "@/composables/useApp";
+import { rememberScroll, recallScroll, hasScroll } from "@/lib/scrollMemo";
 import type { Entry } from "@/lib/types";
 import styles from "./player.module.css";
 
-defineProps<{ variant: "main" | "lyrics" }>();
+const props = defineProps<{ variant: "main" | "lyrics" }>();
 
 const emit = defineEmits<{ close: [] }>();
 
@@ -80,8 +81,40 @@ const scrollCurrent = () => {
   }
 };
 
+/* 面板滚动位置: 主界面与歌词页两份面板各记一份, 关闭再打开时回到离开的位置;
+ * 没记过时才跟随当前播放行 */
+const scrollKey = () => "playlist-panel:" + props.variant;
+let scrollRestored = false;
+const restoreScroll = () => {
+  const el = listRef.value;
+  if (el === null || scrollRestored) {
+    return;
+  }
+  const key = scrollKey();
+  if (!hasScroll(key)) {
+    return;
+  }
+  el.scrollTop = recallScroll(key);
+  scrollTop.value = el.scrollTop;
+  scrollRestored = true;
+};
+
 watch(() => state.value.currentKey, scrollCurrent, { flush: "post" });
-onMounted(scrollCurrent);
+onMounted(() => {
+  /* 有记过位置就还原, 否则跟随当前播放行 */
+  void nextTick(() => {
+    restoreScroll();
+    if (scrollRestored !== true) {
+      scrollCurrent();
+    }
+  });
+});
+onBeforeUnmount(() => {
+  const el = listRef.value;
+  if (el !== null) {
+    rememberScroll(scrollKey(), el.scrollTop);
+  }
+});
 </script>
 
 <template>
