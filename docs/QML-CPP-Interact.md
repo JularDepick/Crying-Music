@@ -17,7 +17,7 @@ QQmlApplicationEngine engine;
 Backend backend;
 engine.rootContext()->setContextProperty("backend", &backend);
 ```
-或者在 Qt 6 中推荐使用 `qmlRegisterSingletonInstance` 替代，但在简单场景中上下文属性依然可用。
+上下文属性没有类型信息, 静态检查与编辑器补全看不到它们; 需要类型信息时改用类型或单例注册, 例如 `qmlRegisterSingletonInstance`(只能登记 QObject 实例, 且同一 URI 下的类型必须全部由命令式注册)。
 
 **生命周期**  
 避免传递栈对象！一旦栈对象析构，QML 端引用将悬空。应使用 `new` 分配对象并设置父对象，或使用 `QSharedPointer` 管理。
@@ -96,10 +96,12 @@ qmlRegisterSingletonType<Settings>("com.example.app", 1, 0, "Settings",
         return Settings::instance();
     });
 ```
-（2）直接注册已有实例（Qt 6 推荐）：
+（2）直接注册已有实例（实例已在 C++ 侧构造好时用）：
 ```cpp
 qmlRegisterSingletonInstance("com.example.app", 1, 0, "Settings", Settings::instance());
 ```
+该实例须在 QML 引擎之前构造, 活得比引擎久, 并与引擎同线程; 需要多个引擎各持一份实例时改用 `qmlRegisterSingletonType`。
+
 QML 中：
 ```qml
 import com.example.app 1.0
@@ -116,8 +118,8 @@ qmlRegisterUncreatableType<Enums>("com.example.app", 1, 0, "AppEnums",
 
 **其他注册函数（Qt 6）**
 - `qmlRegisterAnonymousType`: 注册类型但不导出名称，常用于基类。
-- `qmlRegisterModule`: 批量注册同一模块的类型。
-- `qmlRegisterNamespace`: 将 C++ 命名空间注册为 QML 命名空间。
+- `qmlRegisterModule`: 只登记模块版本, 不注册类型, 用于让某个版本可用或与相关模块的版本对齐。
+- `qmlRegisterUncreatableMetaObject`: 把带 `Q_NAMESPACE` 的命名空间注册为不可创建的 QML 类型, 用于暴露命名空间里的枚举; Qt 没有 `qmlRegisterNamespace` 这个函数。
 
 **使用 `QML_ELEMENT` 宏简化注册（Qt 6 推荐）**
 ```cpp
@@ -136,6 +138,8 @@ qt_add_qml_module(app
     SOURCES backend.cpp
 )
 ```
+
+单例在宏体系里用 `QML_SINGLETON` 搭配 `QML_ELEMENT`, 非默认可构造类再补静态工厂 `create(QQmlEngine*, QJSEngine*)`; QML 侧声明式单例的完整链路见 [QML-QtQuick-Singleton.md](QML-QtQuick-Singleton.md)。
 
 **打包为插件**  
 通过继承 `QQmlExtensionPlugin` 并编写 `qmldir` 文件，可将类型编译为 QML 插件，方便分发和延迟加载。
@@ -184,7 +188,7 @@ void setUserName(const QString &name) {
 }
 ```
 
-**只读属性与 `REQUIRED` 属性（Qt 6.2+）**
+**只读属性与 `REQUIRED` 属性（Qt 5.15+）**
 - 只读属性：只有 READ 和 NOTIFY，没有 WRITE。
 - `REQUIRED`：QML 实例化时必须提供初始值。
 ```cpp
@@ -423,11 +427,11 @@ QObject *qmlObject = ...; // 获取 QML 对象
 QObject::connect(qmlObject, SIGNAL(userClicked(QString)),
                  &handler, SLOT(onUserClicked(QString)));
 ```
-Qt 6 中推荐使用新式语法：
+Qt 6 中推荐使用新式语法, 但它要求信号在某个 C++ 类型里声明过:
 ```cpp
-connect(qmlObject, &QQuickItem::userClicked, &handler, &Handler::onUserClicked);
+QObject::connect(qmlObject, &Backend::userClicked, &handler, &Handler::onUserClicked);
 ```
-若信号定义在 QML 中，无相应的 C++ 类定义，则可使用 `QQmlEngine::connect` 辅助函数（或者使用字符串连接，但新式连接不适用）。对于纯 QML 信号，字符串连接仍常见。
+QML 里声明的信号没有对应的 C++ 成员函数指针, 只能走字符串连接(SIGNAL/SLOT 宏, 或直接给 QMetaMethod); Qt 没有 `QQmlEngine::connect` 这个辅助函数。纯 QML 信号沿用字符串连接即可。
 
 **参数类型限制**  
 QML 信号参数仅支持 QML 引擎可转换的类型，基本类型、对象等。
@@ -475,7 +479,7 @@ myList.length
 | `QUrl`           | `url`                                        |
 | `QColor`         | `color`                                      |
 | `QDateTime`      | `Date` 对象（通过 `valueOf` 等操作）         |
-| `QPoint`/`QSize` 等 | 未直接转换，需使用 `QVariant` 或自定义类型 |
+| `QPoint`/`QSize`/`QRect` | 自动转换为 `point`/`size`/`rect` 值类型, 双向 |
 | `QVariantList`   | `var` 数组，如 `[1, "two"]`                  |
 | `QVariantMap`    | `var` 对象，如 `{"key": value}`              |
 | `QObject*`       | 可访问其属性、方法和信号                     |
@@ -674,9 +678,9 @@ QMetaObject::invokeMethod(qmlObject, "updateText", Qt::QueuedConnection,
 - **启用警告输出**：默认开启，可通过环境变量 `QT_LOGGING_RULES` 控制。
 - **QML Profiler**：分析绑定频率、信号执行时间，定位性能瓶颈。
 - **Qt Creator 调试器**：可对 QML/JS 设置断点，单步调试。
-- **环境变量调试**：
+- **调试开关**:
   - `QML_IMPORT_TRACE=1` 查看模块导入过程。
-  - `QQMLDEBUG=1` 开启 QML 调试服务。
+  - QML 调试服务要在构建时打开(`QT_QML_DEBUG` 编译定义, 或 C++ 里的 `QQmlDebuggingEnabler`), 运行时用命令行参数 `-qmljsdebugger=port:<端口>` 接入; Qt 没有 `QQMLDEBUG` 这个环境变量。
 
 ### 6. 图形交互与 `QQuickItem` 访问
 
@@ -717,8 +721,8 @@ if (item) {
 ### 3. 避免命名冲突与兼容性
 
 - 上下文属性名勿与 QML 内置名称重复（如 `width`、`children`）。
-- 使用带版本号的模块导入，实现可控升级。
-- 迁移 Qt 5 代码时，注意 `Qt.call` 已弃用，改用 `Qt.callLater`。
+- 只有需要锁定某个模块的版本时才写导入版本号; 其余情况省略版本号, 直接取最新版本。
+- `Qt.call` 并不存在; 合并重复调用用 `Qt.callLater`, 同一函数在事件循环回到主循环之前多次排队只会执行一次。
 
 ### 4. 错误处理
 
@@ -832,6 +836,7 @@ QQmlListProperty<Item> items() {
 | QColor             | color        | 双向       |
 | QUrl               | url          | 双向       |
 | QDateTime          | Date         | 双向 (近似)|
+| QPoint/QSize/QRect | point/size/rect | 双向   |
 | QVariantList       | var []       | 双向       |
 | QVariantMap        | var {}       | 双向       |
 | QObject*           | QML 对象     | 双向       |
@@ -853,4 +858,4 @@ A: `QQmlListProperty` 允许 QML 端修改列表，而 `QList<QObject*>` 作为�
 
 ---
 
-> 参考资料：[Qt官方文档 Integrating QML and C++](https://doc.qt.io/qt-6/qtqml-cppintegration-topic.html)、[Qt博客](https://www.qt.io/blog)、[KDAB学术文章](https://www.kdab.com/category/development/)、[ICS技术博客](https://www.ics.com/learn)
+> 参考资料：[Qt官方文档 Integrating QML and C++](https://doc.qt.io/qt-6/qtqml-cppintegration-overview.html)、[Qt博客](https://www.qt.io/blog)、[KDAB学术文章](https://www.kdab.com/blog/)、[ICS技术博客](https://www.ics.com/blog)

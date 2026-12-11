@@ -121,7 +121,7 @@ Item {
 
 ## 五、其他注册途径(C++ 侧)
 
-- Qt 6 推荐 `QML_SINGLETON` 与 `QML_ELEMENT` 宏组合,声明式注册 C++ 类为单例。非默认可构造类另需 `QML_NAMED_ELEMENT` 与静态 `create(QQmlEngine*, QJSEngine*)` 函数
+- Qt 6 推荐 `QML_SINGLETON` 与 `QML_ELEMENT` 宏组合,声明式注册 C++ 类为单例(`QML_NAMED_ELEMENT` 只是给类型改名的替代写法); 非默认可构造类需提供静态工厂 `create(QQmlEngine*, QJSEngine*)`, 或用 `QQmlEngine::setExternalSingletonInstance` 注入已有实例
 - 旧式命令式 API 为 `qmlRegisterSingletonType` 与 `qmlRegisterSingletonInstance`,在 Qt 6 中作为备选,存在类型信息缺失、工具不友好的问题
 - C++ 侧注册与 QML 声明式注册按需二选一,不必混用
 
@@ -129,6 +129,6 @@ Item {
 
 ## 六、参考
 
-- Qt 官方文档 QML 单例指南,https://doc.qt.io/qt-6.8/zh/qml-singleton.html
+- Qt 官方文档 QML 单例指南,https://doc.qt.io/qt-6/zh/qml-singleton.html
 - Qt 官方文档 qmldir 模块说明,https://doc.qt.io/qt-6/qtqml-modules-qmldir.html
 - Qt 官方文档 QML 目录导入,https://doc.qt.io/qt-6/qtqml-syntax-imports.html

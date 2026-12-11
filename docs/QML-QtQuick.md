@@ -206,12 +206,12 @@ import <Module> <Version> [as <Alias>]
 import "本地目录路径"
 ```
 
-- **版本**：通常指定主版本号（如 `6.0`、`2.15`）。
+- **版本**:可以省略, 省略即导入该模块的最新版本(Qt 6 推荐的写法); 需要锁定时才写, 如 `import QtQuick 6.0`; 经 C++ 命令式注册的模块按注册时的版本导入, 如 `import AppHelper 1.0`。
 - **别名**：可选，用于避免命名冲突。
 
 ```qml
-import QtQuick 6.0
-import QtQuick.Controls 6.0 as Controls
+import QtQuick
+import QtQuick.Controls as Controls
 ```
 
 ## 1.10 注释
@@ -249,7 +249,7 @@ states: [
 - 允许使用算术、逻辑、三元运算符。
 - 可以调用方法（`id.func()`）。
 - 可以引用其他属性（`otherProperty + 10`）。
-- **禁止**使用 `var` 声明变量（会破坏绑定），仅可使用表达式。
+- 绑定里允许写语句块与局部变量, 绑定仍然是响应式的; 真正会解除绑定的是在 JS 语句里给属性本身赋值(如 `width = 10`)。
 
 **作用域链（按优先级）**：
 1. 当前对象的 `id` 和自定义属性。
@@ -470,7 +470,7 @@ transitions: [
 | `elide` | 省略模式 | `Text.ElideNone`、`Text.ElideLeft`、`Text.ElideMiddle`、`Text.ElideRight` |
 | `wrapMode` | 换行模式 | `Text.NoWrap`、`Text.WordWrap`、`Text.WrapAnywhere`、`Text.WrapAtWordBoundaryOrAnywhere` |
 | `lineHeight` | 行高 | `real` |
-| `lineHeightMode` | 行高模式 | `Text.Proportional`（倍数）、`Text.Fixed`（像素） |
+| `lineHeightMode` | 行高模式 | `Text.ProportionalHeight`(倍数), `Text.FixedHeight`(像素) |
 | `maximumLineCount` | 最大行数 | `int`，≥1 |
 | `minimumPointSize` | 最小点大小 | `real` |
 | `minimumPixelSize` | 最小像素大小 | `int` |
@@ -666,7 +666,7 @@ transitions: [
 
 ## 3.13 GridView
 
-继承 `ListView` 的基础属性，额外增加：
+与 `ListView` 同源(二者都直接继承 `Flickable`), 共享的属性之外, 额外增加:
 
 | 属性 | 说明 | 取值规范 |
 |------|------|----------|
@@ -769,6 +769,8 @@ transitions: [
 > 提供一组可用于在 Qt Quick 中构建完整界面的标准 UI 控件。
 
 **导入语句**：`import QtQuick.Controls`
+
+**样式**:样式由运行期设置决定, 优先级为 `QQuickStyle::setStyle()` > 命令行 `-style` > 环境变量 `QT_QUICK_CONTROLS_STYLE` > 配置文件 `qtquickcontrols2.conf`; 未设置时按平台取默认样式(Android 取 Material, iOS 取 iOS, Linux 取 Fusion, macOS 取 macOS, Windows 取 Windows, 其余平台取 Basic), 且必须在首次导入 `QtQuick.Controls` 之前确定。本项目的界面按 Basic 设计, 在 `src/quick_app/main.cpp` 里用 `QT_QUICK_CONTROLS_STYLE` 固定为 Basic, 发布包只需带 Basic 一份样式。
 
 ### 模块速览
 
@@ -893,9 +895,10 @@ transitions: [
 | `flat` | 扁平 | `true` / `false` |
 | `pressed` / `hovered` | 状态（只读） | — |
 | `editable` | 可编辑 | `true` / `false` |
-| `find` | 查找文本 | `string` |
 | `inputMethodHints` | 输入法提示（可编辑时） | `Qt.InputMethodHints` |
 | `validator` | 验证器（可编辑时） | `Validator` |
+
+**主要方法**:`find(text, flags)` 按文本查找索引, 另有 `indexOfValue(value)`, `textAt(index)`, `valueAt(index)`。
 
 ### Slider / RangeSlider
 
@@ -1123,7 +1126,7 @@ transitions: [
 
 ### 模块速览
 - `ParticleSystem`：粒子系统根，管理共享时间线
-- **发射器**：`Emitter`（基本发射器）、`BurstEmitter`（爆发式发射器）
+- **发射器**: `Emitter`(基本发射器), `TrailEmitter`(拖尾发射器)
 - **绘制器**：`ImageParticle`（使用图像绘制）、`ItemParticle`（使用委托绘制）
 - **影响器**：`Age`、`Attractor`、`Friction`、`Gravity`、`Turbulence`、`Wander`
 
@@ -1194,7 +1197,7 @@ var db = LocalStorage.openDatabaseSync(identifier, version, description, estimat
 - `compare(actual, expected)`：比较值
 - `verify(condition)`：验证条件
 - `wait(ms)`：等待指定毫秒
-- `waitForSignal(target, signal, timeout)`：等待信号发射
+- 等信号发射用 `SignalSpy` 的 `wait(timeout)`, TestCase 没有 `waitForSignal`
 - `tryCompare(actual, property, expected, timeout)`：尝试比较属性
 
 **SignalSpy**：
@@ -1438,7 +1441,7 @@ snapMode: Slider.SnapOnRelease
 ```qml
 color: "red"                    // SVG 颜色名称
 color: "#FF0000"               // 十六进制 RGB
-color: "#FF0000FF"             // 十六进制 ARGB（Qt 6+）
+color: "#FF0000FF"             // 十六进制 ARGB
 color: Qt.rgba(1, 0, 0, 0.5)   // Qt.rgba() 函数
 color: Qt.hsva(0, 1, 1, 1)     // Qt.hsva() 函数
 color: "transparent"           // 透明
