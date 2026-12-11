@@ -2410,6 +2410,8 @@ ApplicationWindow {
                     property real scrollX: 0;
                     /* 可滚动余量: 文本实际宽度减去视口宽度 */
                     readonly property real overflowPx: Math.max(0,lyricLine.contentWidth-width);
+                    /* 上一次告警的行号: 同一行只记一次 */
+                    property int _maskWarnLine: -2;
                     LyricsSungText {
                         id: lyricLine;
                         x: lyricViewport.scrollX;
@@ -2463,6 +2465,13 @@ ApplicationWindow {
                         if(lyricsSubTab.enhancedOn===true && mask!==null && mask["ready"]===true) {
                             target=Number(mask["width"])-width*0.45;
                         } else {
+                            /* 长行滚动却拿不到遮罩: 说明这一行的逐字几何没算出来, 记一条便于定位 */
+                            if(lyricsSubTab.enhancedOn===true && lyricViewport._maskWarnLine!==lyricsSubTab.currentLine) {
+                                lyricViewport._maskWarnLine=lyricsSubTab.currentLine;
+                                Assist.dlog("界面","悬浮歌词: 溢出滚动时逐字遮罩未就绪, 行 ",
+                                            lyricsSubTab.currentLine,", 文本宽 ",lyricLine.contentWidth,
+                                            ", 视口宽 ",width);
+                            }
                             var t0=(desktopLyrics.lineNow===null? -1:Number(desktopLyrics.lineNow["t"]));
                             var idx=lyricsSubTab.currentLine;
                             var t1=t0+1;

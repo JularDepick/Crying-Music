@@ -57,10 +57,27 @@ Item {
             root.maskGeom=null;
             return;
         }
-        /* 列宽取文本实际宽度: 不换行时文本比控件宽, 用控件宽度会算成多行, 与 Text 的行数对不上 */
-        root.layout=root.measurer.sungLayoutOf(root.text,root.pixelSize,root.bold,baseText.width,
+        root.layout=root.measurer.sungLayoutOf(root.text,root.pixelSize,root.bold,root.layoutColumn(),
                                                undefined,undefined,root.familyNow);
         root.refreshMask();
+    }
+    /* 断行列宽: 换行时就是控件宽度;
+     * 不换行时取实测推进宽度再加一点余量. 不能直接用 Text 的隐式宽度:
+     * 隐式宽度可能被取整, 与排版用的推进宽度差零点几像素, 贪心断行会在末字多切一行,
+     * 行数校验不通过就整行不上色, 这正是长行滚动时逐字进度消失的原因 */
+    function layoutColumn() {
+        if(root.wrapMode!==Text.NoWrap) {
+            return baseText.width;
+        }
+        if(root.measurer!==null && root.measurer!==undefined
+           && typeof root.measurer.measureTextWidth==="function") {
+            var w=Number(root.measurer.measureTextWidth(root.text,root.pixelSize,root.bold,
+                                                        undefined,root.familyNow));
+            if(isFinite(w) && w>0) {
+                return w+1;
+            }
+        }
+        return baseText.width+1;
     }
     /* 遮罩重算: 逐字进度变化时只走这一步, 不重排文本 */
     function refreshMask() {
@@ -69,7 +86,9 @@ Item {
             root.maskGeom=null;
             return;
         }
-        root.maskGeom=root.measurer.sungMaskOf(root.layout,root.lineData,root.textLineCount);
+        /* 不换行时行数恒为 1, 没有换行校验的必要: 校验只用于换行排版下防止边界落错行 */
+        var expected=(root.wrapMode===Text.NoWrap? undefined:root.textLineCount);
+        root.maskGeom=root.measurer.sungMaskOf(root.layout,root.lineData,expected);
     }
     onTextChanged: refreshLayout();
     onPixelSizeChanged: refreshLayout();
