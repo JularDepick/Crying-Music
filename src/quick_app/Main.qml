@@ -1090,6 +1090,54 @@ ApplicationWindow {
             window.syncTrayMenu();
         }
     }
+    /* 桌面并集: 所有屏幕的外接矩形. 夹取按它算, 因此窗口可以跨相邻显示器拖动,
+     * 但任何一条边都不会越过桌面的最外沿 (上, 下, 左, 右) */
+    function desktopBounds() {
+        var list=Qt.application.screens;
+        if(list===undefined || list===null || list.length<=0) {
+            return null;
+        }
+        var left=list[0].x;
+        var top=list[0].y;
+        var right=list[0].x+list[0].width;
+        var bottom=list[0].y+list[0].height;
+        for(var i=1;i<list.length;i++) {
+            var s=list[i];
+            left=Math.min(left,s.x);
+            top=Math.min(top,s.y);
+            right=Math.max(right,s.x+s.width);
+            bottom=Math.max(bottom,s.y+s.height);
+        }
+        return ({"x":left,"y":top,"w":right-left,"h":bottom-top});
+    }
+    /* 窗口边界夹取: 主窗口与悬浮歌词共用; 最大化与全屏交给窗口管理器, 不夹.
+     * 夹取本身会改 x/y, 用 clamping 标记挡住由此触发的再次夹取, 避免递归 */
+    property bool clampingMainWindow: false;
+    function clampMainWindowToScreen() {
+        if(window.visible!==true || window.clampingMainWindow===true) {
+            return false;
+        }
+        if(window.visibility===Window.Maximized || window.visibility===Window.FullScreen) {
+            return false;
+        }
+        var b=window.desktopBounds();
+        if(b===null) {
+            return false;
+        }
+        /* 桌面比窗口还小时, 右下边界会小于左上边界, 下界先夹一次, 保证不翻到桌面外 */
+        var maxX=b.x+Math.max(0,b.w-window.width);
+        var maxY=b.y+Math.max(0,b.h-window.height);
+        var x=Math.min(Math.max(window.x,b.x),maxX);
+        var y=Math.min(Math.max(window.y,b.y),maxY);
+        if(x===window.x && y===window.y) {
+            return false;
+        }
+        window.clampingMainWindow=true;
+        window.x=x;
+        window.y=y;
+        window.clampingMainWindow=false;
+        return true;
+    }
     /* 窗口级过渡: 只动内容层的 opacity 与 scale, 不改窗口几何, 避免与系统的
      * 最小化/最大化动画互相打架; 总开关关闭时一律瞬时, 行为与没有过渡时一致 */
     function enterWindowMotion() {
@@ -1188,6 +1236,12 @@ ApplicationWindow {
            || (visibility===Window.Windowed && window.visible===true)) {
             window.popWindowMotion();
         }
+        /* 从最大化或全屏还原时窗口尺寸变了, 位置可能落在屏外, 等这一帧几何落定再夹 */
+        if(visibility===Window.Windowed && window.visible===true) {
+            Qt.callLater(function() {
+                window.clampMainWindowToScreen();
+            });
+        }
     }
     onClosing: (close)=> {
         /* 有托盘可收时才把关闭改成隐藏, 否则按正常退出处理 */
@@ -1278,6 +1332,45 @@ ApplicationWindow {
                 window.showMinimized();
                 window.contentItem.opacity=1;
             }
+        }
+    }
+    /* 移动或缩放停手后夹一次: 系统拖动过程中不夹, 否则会与窗口管理器抢位置而抖动 */
+    Timer {
+        id: windowClampDebounce;
+        interval: 150;
+        repeat: false;
+        onTriggered: {
+            window.clampMainWindowToScreen();
+        }
+    }
+    /* 兜底: 显示器热插拔或布局变化后, 半秒内把主窗口拉回屏内 */
+    Timer {
+        id: windowClampTick;
+        interval: 500;
+        repeat: true;
+        running: (window.visible===true);
+        onTriggered: {
+            window.clampMainWindowToScreen();
+        }
+    }
+    onXChanged: {
+        if(window.clampingMainWindow!==true && window.visible===true) {
+            windowClampDebounce.restart();
+        }
+    }
+    onYChanged: {
+        if(window.clampingMainWindow!==true && window.visible===true) {
+            windowClampDebounce.restart();
+        }
+    }
+    onWidthChanged: {
+        if(window.clampingMainWindow!==true && window.visible===true) {
+            windowClampDebounce.restart();
+        }
+    }
+    onHeightChanged: {
+        if(window.clampingMainWindow!==true && window.visible===true) {
+            windowClampDebounce.restart();
         }
     }
     /* 窗口边框拖拽 */
@@ -2345,6 +2438,8 @@ ApplicationWindow {
         /* 位置在每次打开时从界面偏好恢复, 拖动后写回; posTracking 置位前不写盘,
          * 避免初始化与恢复过程反复落盘 */
         property bool posTracking: false;
+        /* 正在夹取位置: 挡住由夹取自身触发的再次夹取 */
+        property bool clamping: false;
         /* 锁定状态: 与落盘偏好同源, flags 绑定它, 切换时由 setDesktopLyricsLocked 负责重建窗口 */
         property bool locked: (GlobalFileStorage.desktopLyricsLocked()===true);
         /* 显示偏好: 字号倍率, 行数, 颜色与底色都取自界面偏好, 设置页改动即时生效 */
@@ -2605,14 +2700,30 @@ ApplicationWindow {
                 window.clampDesktopLyricsToScreen();
             }
         }
+        /* 位置一变就延时夹一次: 系统拖动过程中每一帧都在变, 计时不断被重置,
+         * 只有停手后才真正夹回屏内, 因此不会与窗口管理器抢位置 */
+        Timer {
+            id: desktopLyricsClampDebounce;
+            interval: 120;
+            repeat: false;
+            onTriggered: {
+                window.clampDesktopLyricsToScreen();
+            }
+        }
         onXChanged: {
             if(desktopLyrics.posTracking===true) {
                 desktopLyricsPosTimer.restart();
+                if(desktopLyrics.clamping!==true) {
+                    desktopLyricsClampDebounce.restart();
+                }
             }
         }
         onYChanged: {
             if(desktopLyrics.posTracking===true) {
                 desktopLyricsPosTimer.restart();
+                if(desktopLyrics.clamping!==true) {
+                    desktopLyricsClampDebounce.restart();
+                }
             }
         }
     }
@@ -2679,21 +2790,24 @@ ApplicationWindow {
     }
     /* 移动悬浮歌词: 先把目标位置夹进屏幕再赋值, 因此窗口任何时刻都不会离开屏幕 */
     function moveDesktopLyrics(nx,ny) {
-        var s=window.desktopLyricsScreenOf(nx+desktopLyrics.width/2,
-                                           ny+desktopLyrics.height/2);
-        if(s===null) {
+        var b=window.desktopBounds();
+        if(b===null) {
             return false;
         }
-        /* 屏幕比窗口还小时右下边界会落到屏幕左上角之外, 下界再夹一次, 保证不翻到屏外 */
-        var maxX=s.x+Math.max(0,s.width-desktopLyrics.width);
-        var maxY=s.y+Math.max(0,s.height-desktopLyrics.height);
-        var x=Math.min(Math.max(nx,s.x),maxX);
-        var y=Math.min(Math.max(ny,s.y),maxY);
+        /* 与主窗口同一口径: 按桌面并集夹取, 跨度可以跨屏, 但不出桌面外沿;
+         * 桌面比窗口还小时右下边界会小于左上边界, 下界先夹一次, 保证不翻出去 */
+        var maxX=b.x+Math.max(0,b.w-desktopLyrics.width);
+        var maxY=b.y+Math.max(0,b.h-desktopLyrics.height);
+        var x=Math.min(Math.max(nx,b.x),maxX);
+        var y=Math.min(Math.max(ny,b.y),maxY);
         if(x===desktopLyrics.x && y===desktopLyrics.y) {
             return false;
         }
+        /* 标记夹取中: 由夹取引起的 x/y 变化不再触发延时夹取, 也不会被当成一次拖动 */
+        desktopLyrics.clamping=true;
         desktopLyrics.x=x;
         desktopLyrics.y=y;
+        desktopLyrics.clamping=false;
         return true;
     }
     /* 把悬浮歌词夹回屏幕内: 以当前位置为目标再走一次夹取 */
