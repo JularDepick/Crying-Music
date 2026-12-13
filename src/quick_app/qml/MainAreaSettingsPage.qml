@@ -26,12 +26,35 @@ MainAreaFatherPage {
     ];
     /* 宿主窗口: 桌面歌词分类要调用窗口的锁定, 复位位置与开关动作 */
     property var theWindow: null;
+    /* 缓存统计的刷新序号: 进页与每次清理后自增, 统计文本的绑定读它才会重算 */
+    property int cacheStatsRev: 0;
+    function refreshCacheStats() {
+        cacheStatsRev=cacheStatsRev+1;
+    }
+    function coverCacheText() {
+        var s=Server.coverCacheStats();
+        return "已缓存 "+s["cached"]+" 首, 清单共 "+s["total"]+" 首";
+    }
+    function lyricsCacheText() {
+        var s=Server.lyricsCacheStats();
+        return "已缓存 "+s["cached"]+" 首, 清单共 "+s["total"]+" 首";
+    }
+    function audioCacheText() {
+        var s=Server.audioCacheStats();
+        var mb=Math.round(Number(s["bytes"])/1048576*10)/10;
+        return "已缓存 "+s["cached"]+" 份, 占用 "+mb+" MB, 上限 "+Math.round(Number(s["cap"])/1048576)+" MB";
+    }
     /* 悬浮歌词字号倍率候选: 值即倍率, 文案带折算后的像素数, 便于直接判断大小 */
-    property var desktopLyricsScaleOptions: buildDesktopLyricsScaleOptions();
-    function buildDesktopLyricsScaleOptions() {
+    /* 候选文案里带折算像素, 必须在歌词页字号变化时重算, 否则会与下方提示对不上 */
+    property var desktopLyricsScaleOptions: {
+        var base=GlobalFileStorage.lyricsFontSize();
+        return buildDesktopLyricsScaleOptions(base);
+    }
+    function buildDesktopLyricsScaleOptions(basePx) {
+        var baseSeed=Number(basePx);
         var res=[];
         var opts=Define.desktopLyricsFontScaleOptions;
-        var base=GlobalFileStorage.lyricsFontSize();
+        var base=(isFinite(baseSeed) && baseSeed>0? baseSeed:GlobalFileStorage.lyricsFontSize());
         for(var i=0;i<opts.length;i++) {
             var scale=Number(opts[i]);
             res.push({"label":String(scale)+" 倍 / "+Math.round(base*scale)+" 像素","value":scale});
@@ -310,6 +333,10 @@ MainAreaFatherPage {
         cancelCapture();
         tabId=next;
         settingsFlick.contentY=0;
+        /* 缓存规模可能在别的页面变过, 进页重取一次统计 */
+        if(tabId==="cache") {
+            mainArea_SettingsPage.refreshCacheStats();
+        }
         if(tabId==="about") {
             refreshAbout();
             if(licenseFlick!==null) {
@@ -344,16 +371,19 @@ MainAreaFatherPage {
     function clearCoverCache() {
         var ok=(Server.clearCoverCache()===true);
         Assist.dlog("界面","清理封面缓存: ",ok);
+        mainArea_SettingsPage.refreshCacheStats();
     }
     /* 立即清理歌词缓存: 会连歌词偏移索引一起清空, 因此由独立按钮触发 */
     function clearLyricsCache() {
         var ok=(Server.clearLyricsCache()===true);
         Assist.dlog("界面","清理歌词缓存: ",ok);
+        mainArea_SettingsPage.refreshCacheStats();
     }
     /* 立即清理音频缓存: 只删本地缓存文件, 不动下载记录与播放数据 */
     function clearAudioCache() {
         var ok=(Server.clearAudioCache()===true);
         Assist.dlog("界面","清理音频缓存: ",ok);
+        mainArea_SettingsPage.refreshCacheStats();
     }
     /* 选择下载目录: 走系统文件夹选择框, 不允许直接改路径文本 */
     function chooseDownloadsDir() {
@@ -695,6 +725,12 @@ MainAreaFatherPage {
                 font.pixelSize: 15;
                 font.weight: 400;
             }
+            Text {
+                color: Define.forbdDarkColor;
+                text: (mainArea_SettingsPage.cacheStatsRev, mainArea_SettingsPage.coverCacheText())
+                font.pixelSize: 13;
+                font.weight: 400;
+            }
             CustomChoose {
                 id: ttlChoose;
                 options: mainArea_SettingsPage.ttlOptions;
@@ -728,6 +764,12 @@ MainAreaFatherPage {
             }
             Text {
                 color: Define.forbdDarkColor;
+                text: (mainArea_SettingsPage.cacheStatsRev, mainArea_SettingsPage.lyricsCacheText())
+                font.pixelSize: 13;
+                font.weight: 400;
+            }
+            Text {
+                color: Define.forbdDarkColor;
                 text: "清理后全部歌词需要重新下载, 手动调过的歌词偏移也会一并清空";
                 font.pixelSize: 13;
                 font.weight: 400;
@@ -753,6 +795,12 @@ MainAreaFatherPage {
                 color: Define.textColor;
                 text: "音频缓存上限";
                 font.pixelSize: 15;
+                font.weight: 400;
+            }
+            Text {
+                color: Define.forbdDarkColor;
+                text: (mainArea_SettingsPage.cacheStatsRev, mainArea_SettingsPage.audioCacheText())
+                font.pixelSize: 13;
                 font.weight: 400;
             }
             CustomChoose {

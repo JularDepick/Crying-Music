@@ -72,7 +72,8 @@ Item {
     property string downloadNameTemplate: "{songname}-{singer}";
     /* 下载文件命名的两个换挡: 值就是命名模板, 顺序即界面上的顺序 */
     property var downloadNameTemplates: ["{songname}-{singer}","{singer}-{songname}"];
-    /* 在线播放策略的两个取值: 不下载(纯流式) 与 边播放边下载 */
+    /* 在线播放策略的两个取值: 不下载 与 边播放边下载.
+ * 只决定是否把曲目加入下载队列; 播放时按最近使用落一份整曲缓存(见音频缓存上限), 两条策略都会写 */
     property string playStrategyNoDownload: "nodownload";
     property string playStrategyDownloadWhilePlaying: "downloadwhileplaying";
     /* 在线标识的前缀: 存储里的在线条目一律以它开头, 与本地路径区分开;
@@ -203,8 +204,9 @@ Item {
     property int listenReportIntervalMs: 10000;
     property int listenChunkSeconds: 10;
     property int listenDailyMaxSeconds: 18000;
-    /* 全局键盘快捷键的默认键位: 动作名到按键序列的映射, 设置页的按键绑定以它为默认值;
-     * 用户改过的键位存在界面状态里, 取值一律经 GlobalFileStorage.shortcutKeyOf, 不直接读这张表 */
+    /* 键盘快捷键的默认键位: 动作名到按键序列的映射, 设置页的按键绑定以它为默认值;
+     * 用户改过的键位存在界面状态里, 取值一律经 GlobalFileStorage.shortcutKeyOf, 不直接读这张表.
+     * 实现是窗口内的 Shortcut, 只在主窗口有焦点时生效, 不是系统级热键 */
     property var shortcutKeys:
     ({
         "playPause": "Space",

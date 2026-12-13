@@ -76,6 +76,29 @@ const onEnhancedChange = (value: boolean) => {
 
 /* 录制组合键: 录制态下全局捕获按键, 点到别处即取消录制, 不留下收不到键的录制态 */
 let unbindKeys: (() => void) | null = null;
+/* 浏览器保留组合: 绑上也收不到, 还会被浏览器吃掉, 录制时直接拒绝并提示 */
+const RESERVED_SEQUENCES = new Set([
+  "Ctrl+T",
+  "Ctrl+W",
+  "Ctrl+N",
+  "Ctrl+L",
+  "Ctrl+R",
+  "Ctrl+P",
+  "Ctrl+S",
+  "Ctrl+F",
+  "Ctrl+J",
+  "Ctrl+H",
+  "Ctrl+D",
+  "Ctrl+Shift+T",
+  "Ctrl+Shift+N",
+  "Ctrl+Tab",
+  "Ctrl+Shift+Tab",
+  "F5",
+  "F11",
+  "F12",
+  "Alt+F4"
+]);
+
 const onCaptureKey = (event: KeyboardEvent) => {
   event.preventDefault();
   event.stopPropagation();
@@ -117,6 +140,12 @@ const onCaptureKey = (event: KeyboardEvent) => {
     return;
   }
   const sequence = [...parts, name].join("+");
+  if (RESERVED_SEQUENCES.has(sequence)) {
+    store.showToast("该组合被浏览器保留, 换一个");
+    capturing.value = "";
+    preview.value = "";
+    return;
+  }
   if (!store.setShortcutKey(capturing.value, sequence)) {
     store.showToast("该组合已被其它动作占用");
   }
