@@ -648,6 +648,7 @@ MainAreaFatherPage {
             }
             CustomSwitch {
                 id: motionSwitch;
+                accessibleName: "过渡动画";
                 checked: GlobalFileStorage.motionEnabled();
                 onToggled: (on)=> {
                     GlobalFileStorage.setMotionEnabled(on);
@@ -663,6 +664,7 @@ MainAreaFatherPage {
             }
             CustomSwitch {
                 id: gpuSwitch;
+                accessibleName: "GPU 硬件加速";
                 checked: GlobalFileStorage.gpuAcceleration();
                 onToggled: (on)=> {
                     GlobalFileStorage.setGpuAcceleration(on);
@@ -697,6 +699,7 @@ MainAreaFatherPage {
             }
             CustomSwitch {
                 id: lyricsEnhancedSwitch;
+                accessibleName: "歌词增强";
                 checked: GlobalFileStorage.lyricsEnhanced();
                 onToggled: (on)=> {
                     GlobalFileStorage.setLyricsEnhanced(on);
@@ -712,6 +715,7 @@ MainAreaFatherPage {
             }
             CustomSelect {
                 id: lyricsFontSelect;
+                accessibleName: "歌词页歌词字体";
                 options: mainArea_SettingsPage.fontOptions;
                 currentValue: GlobalFileStorage.lyricsFontFamily();
                 onChosen: (value, index)=> {
@@ -747,6 +751,7 @@ MainAreaFatherPage {
                 /* 二次确认落在按钮上: 首击进入确认态, 三秒内再击才清理, 超时回归 */
                 ConfirmButton {
                     id: clearCacheBtn;
+                    accessibleName: "清理封面缓存";
                     width: 100;
                     height: 30;
                     label: "立即清理";
@@ -782,6 +787,7 @@ MainAreaFatherPage {
                 spacing: 10;
                 ConfirmButton {
                     id: lyricsClearBtn;
+                    accessibleName: "清理歌词缓存";
                     width: 100;
                     height: 30;
                     label: "立即清理";
@@ -820,6 +826,7 @@ MainAreaFatherPage {
                 /* 二次确认落在按钮上: 首击进入确认态, 三秒内再击才清理, 超时回归 */
                 ConfirmButton {
                     id: audioClearBtn;
+                    accessibleName: "清理音频缓存";
                     width: 100;
                     height: 30;
                     label: "立即清理";
@@ -874,6 +881,7 @@ MainAreaFatherPage {
             }
             CustomSelect {
                 id: desktopLyricsFontSelect;
+                accessibleName: "悬浮歌词字体";
                 options: mainArea_SettingsPage.fontOptions;
                 currentValue: GlobalFileStorage.desktopLyricsFontFamily();
                 onChosen: (value, index)=> {
@@ -996,6 +1004,7 @@ MainAreaFatherPage {
             }
             CustomSwitch {
                 id: desktopLyricsLockSwitch;
+                accessibleName: "锁定鼠标穿透";
                 checked: GlobalFileStorage.desktopLyricsLocked();
                 /* 只写存储与窗口: checked 保持绑定, 由存储变化回推, 不在这里改写 */
                 onToggled: (on)=> {
