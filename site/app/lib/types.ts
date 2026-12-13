@@ -51,10 +51,14 @@ export interface LoadingState {
   owner: string;
 }
 
+/* 设置页分类: 作为界面偏好保存, 刷新后仍停在原分类 */
+export type SettingsTab = "lyrics" | "keys" | "about";
+
 export interface UiState {
   sidebarSpread: boolean;
   page: RouteId;
   themeId: string;
+  settingsTab: SettingsTab;
   lyricsEnhanced: boolean;
   lyricsFont: string;
   lyricsFontSize: number;

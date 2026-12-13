@@ -15,11 +15,12 @@ import type {
   PageId,
   PlayMode,
   RouteId,
+  SettingsTab,
   SortKey,
   UiState
 } from "./types";
 
-export type SettingsTab = "lyrics" | "keys" | "about";
+export type { SettingsTab } from "./types";
 
 export interface SortState {
   key: SortKey;
@@ -138,6 +139,7 @@ function defaultUi(): UiState {
     sidebarSpread: true,
     page: "home",
     themeId: defaultThemeId,
+    settingsTab: "lyrics",
     lyricsEnhanced: true,
     lyricsFont: "",
     lyricsFontSize: design.lyricsFontSizeDefault,
@@ -292,6 +294,10 @@ export class AppStore {
       ...design.shortcutKeys,
       ...(savedKeys !== null && typeof savedKeys === "object" && !Array.isArray(savedKeys) ? savedKeys : {})
     };
+    /* 设置分类是小体量的界面偏好: 落在 ui 里, 刷新后仍停在原分类 */
+    if (ui.settingsTab !== "lyrics" && ui.settingsTab !== "keys" && ui.settingsTab !== "about") {
+      ui.settingsTab = "lyrics";
+    }
 
     /* 旧版本或被外部改坏的数据可能是对象或 null: 一律按空表处理, 不能让整站起不来 */
     const likedRaw = readJson<unknown>(STORAGE_KEYS.liked, []);
@@ -308,7 +314,9 @@ export class AppStore {
       ui,
       liked,
       recent,
-      page: ui.page
+      page: ui.page,
+      /* 设置分类来自界面偏好, 刷新后不停回默认分类 */
+      settingsTab: ui.settingsTab
     };
 
     /* 先接上音频内核, 播放状态随后异步到位, 不阻塞首屏 */
@@ -763,6 +771,8 @@ export class AppStore {
   }
 
   setSettingsTab(tab: SettingsTab): void {
+    /* 同时写进界面偏好, 刷新后仍停在原分类 */
+    this.setUi({ settingsTab: tab });
     this.patch({ settingsTab: tab });
   }
 

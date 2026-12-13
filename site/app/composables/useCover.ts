@@ -47,18 +47,26 @@ export function useCover(
 
   /* 封面版本号: 只有本名称的地址真的变化才自增, 其余通知一律忽略 */
   const rev = ref(0);
-  let lastUrl = name.value === "" ? "" : online.coverUrl(name.value);
-  const stopNotify = online.subscribe(() => {
-    const next = name.value === "" ? "" : online.coverUrl(name.value);
-    if (next !== lastUrl) {
-      lastUrl = next;
-      rev.value += 1;
-    }
-  });
 
   /* 可视状态: 只在翻转时发起或撤销请求 */
   let visible = false;
   let node: Element | null = null;
+
+  let lastUrl = name.value === "" ? "" : online.coverUrl(name.value);
+  const stopNotify = online.subscribe(() => {
+    const next = name.value === "" ? "" : online.coverUrl(name.value);
+    if (next === lastUrl) {
+      return;
+    }
+    /* 地址从有变空说明缓存被清理了: 仍在视口里的封面要重新拉一次,
+     * 否则会一直停在兜底图标上, 直到切歌或重新滚动 */
+    const cleared = lastUrl !== "" && next === "";
+    lastUrl = next;
+    rev.value += 1;
+    if (cleared && visible === true && stopped.value !== true && name.value !== "") {
+      void online.requestCoverVisible(name.value).catch(() => undefined);
+    }
+  });
 
   const show = (on: boolean) => {
     /* 停用期间即使被残留的观察回调叫醒也不发起请求 */

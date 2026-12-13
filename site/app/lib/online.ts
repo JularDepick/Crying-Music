@@ -1409,7 +1409,9 @@ export class OnlineLibrary {
       return "";
     }
     this.lyricsText.set(key, stored);
-    this.indexLyrics(lyricsName, tier, stored.length);
+    /* 与写入同一口径: 索引存的是 UTF-8 字节, 这里用字符数会让中文歌词的统计偏小约三倍,
+     * 预算也随之放宽 */
+    this.indexLyrics(lyricsName, tier, byteLengthOf(stored));
     return stored;
   }
 
