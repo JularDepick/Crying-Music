@@ -770,6 +770,19 @@ export class AppStore {
     return true;
   }
 
+  /* 全部动作恢复默认: 设计默认值之间本身不冲突, 直接整表替换 */
+  resetAllShortcuts(): void {
+    this.setUi({ shortcuts: { ...design.shortcutKeys } });
+  }
+
+  /* 是否存在自定义过的键位: 设置页据此决定"全部恢复"是否可点 */
+  shortcutAnyCustom(): boolean {
+    return this.state.ui.shortcuts !== undefined
+      && Object.entries(this.state.ui.shortcuts).some(
+        ([id, seq]) => seq !== (design.shortcutKeys[id] ?? "")
+      );
+  }
+
   setSettingsTab(tab: SettingsTab): void {
     /* 同时写进界面偏好, 刷新后仍停在原分类 */
     this.setUi({ settingsTab: tab });

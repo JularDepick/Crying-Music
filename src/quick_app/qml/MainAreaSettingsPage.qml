@@ -14,8 +14,8 @@ MainAreaFatherPage {
     id: mainArea_SettingsPage;
     visible: false;
     /* 当前分类: play 为播放与下载, cache 为歌词与缓存, desktopLyrics 为桌面歌词,
-     * keys 为按键绑定, about 为关于与许可 */
-    property string tabId: "play";
+     * keys 为按键绑定, about 为关于与许可; 打开设置页时恢复上次停留的分类 */
+    property string tabId: GlobalFileStorage.settingsTab();
     /* 分类候选 */
     property var tabOptions: [
         {"id":"play","label":"播放与下载"},
@@ -332,6 +332,8 @@ MainAreaFatherPage {
         }
         cancelCapture();
         tabId=next;
+        /* 分类是界面偏好: 写盘后重新打开设置页仍停在原分类 */
+        GlobalFileStorage.setSettingsTab(next);
         settingsFlick.contentY=0;
         /* 缓存规模可能在别的页面变过, 进页重取一次统计 */
         if(tabId==="cache") {

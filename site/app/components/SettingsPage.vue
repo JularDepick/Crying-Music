@@ -183,6 +183,21 @@ const startCapture = (id: string) => {
   capturing.value = id;
   preview.value = "";
 };
+/* 恢复默认: 成功与失败都要有反馈, 失败时状态枢纽已经提示占用 */
+const onResetShortcut = (id: string) => {
+  if (store.resetShortcutKey(id)) {
+    store.showToast("已恢复默认键位");
+  }
+};
+const onResetAllShortcuts = () => {
+  store.resetAllShortcuts();
+  store.showToast("已全部恢复默认键位");
+};
+/* "全部恢复"是否可点: 至少要有一条自定义过 */
+const hasAnyCustomShortcut = computed(() => {
+  bump();
+  return store.shortcutAnyCustom();
+});
 /* 按键行: 录制中显示已按下的组合键, 否则显示当前绑定;
  * 组合键与是否自定义都随状态版本号重算, 否则改键后显示不会刷新 */
 const keyRows = computed(() => {
@@ -213,9 +228,12 @@ const onCoverTtlChange = (value: string) => {
 
 /* 缓存占用: 条数与字节来自索引, 配额来自浏览器; 清理后重取 */
 const cacheUsage = ref<CacheUsage>({ coverCount: 0, coverBytes: 0, lyricsCount: 0, lyricsBytes: 0, quota: null, usage: null });
+/* 首次读取完成前不要把 quota 为 null 当成"浏览器不支持", 否则会先闪一句错话 */
+const usageReady = ref(false);
 const refreshUsage = () => {
   void online.cacheUsage().then((one) => {
     cacheUsage.value = one;
+    usageReady.value = true;
   });
 };
 /* 字节文本: 零值按 0 B 显示, 不用 fileSize2text 的未知占位 */
@@ -230,6 +248,9 @@ const lyricsUsageText = computed(() => {
 });
 const storageText = computed(() => {
   const one = cacheUsage.value;
+  if (!usageReady.value) {
+    return "正在读取缓存占用...";
+  }
   if (one.usage === null || one.quota === null) {
     return "浏览器未提供存储配额信息, 这里只统计本站的封面与歌词索引.";
   }
@@ -318,12 +339,18 @@ watch(tab, (_next, prev) => {
             >
               {{ row.text }}
             </button>
-            <PillButton :width="100" :disabled="!row.custom" @click="store.resetShortcutKey(row.id)">
+            <PillButton :width="100" :disabled="!row.custom" @click="onResetShortcut(row.id)">
               恢复默认
             </PillButton>
           </div>
+          <div :class="settings.keyRow">
+            <span :class="settings.keyLabel">全部动作</span>
+            <PillButton :width="100" :disabled="!hasAnyCustomShortcut" @click="onResetAllShortcuts">
+              全部恢复
+            </PillButton>
+          </div>
           <p :class="settings.note">
-            输入框获得焦点或正在录制按键时, 全局快捷键不响应; 键位避开了浏览器保留组合.
+            输入框获得焦点或正在录制按键时, 快捷键不响应; 录制时会拒绝浏览器保留的个别组合.
           </p>
         </div>
 

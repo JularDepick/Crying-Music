@@ -127,6 +127,8 @@ Item {
     ({
         leftSidebarSpreaded: true,
         mainAreaPage: "home",
+        /* 设置页停在哪一组分类: 小体量界面偏好, 重新打开设置页时恢复 */
+        settingsTab: "play",
         downloadNameTemplate: "",
         onlinePlayStrategy: "nodownload",
         downloadsDir: "",
@@ -747,6 +749,10 @@ Item {
             /* 只有明确写成 false 才算折叠, 其余情况按展开处理; 页面键缺失或非法时回到首页 */
             uiState=({"leftSidebarSpreaded":(us.leftSidebarSpreaded!==false),
                        "mainAreaPage":(typeof us.mainAreaPage==="string" && us.mainAreaPage!==""? us.mainAreaPage:"home"),
+                       /* 设置分类: 只接受五个合法取值, 其余回默认 */
+                       "settingsTab":((us.settingsTab==="play" || us.settingsTab==="cache"
+                                       || us.settingsTab==="desktopLyrics" || us.settingsTab==="keys"
+                                       || us.settingsTab==="about")? us.settingsTab:"play"),
                        "downloadNameTemplate":(typeof us.downloadNameTemplate==="string"? us.downloadNameTemplate:""),
                        "onlinePlayStrategy":(us.onlinePlayStrategy===Define.playStrategyDownloadWhilePlaying
                                              ? Define.playStrategyDownloadWhilePlaying:Define.playStrategyNoDownload),
@@ -1470,6 +1476,7 @@ Item {
     function _uiStateWith(overrides) {
         var st=({"leftSidebarSpreaded":(uiState.leftSidebarSpreaded!==false),
                  "mainAreaPage":(uiState.mainAreaPage===undefined? "home":uiState.mainAreaPage),
+                 "settingsTab":(uiState.settingsTab===undefined? "play":uiState.settingsTab),
                  "downloadNameTemplate":(uiState.downloadNameTemplate===undefined? "":uiState.downloadNameTemplate),
                  "onlinePlayStrategy":(uiState.onlinePlayStrategy===Define.playStrategyDownloadWhilePlaying
                                        ? Define.playStrategyDownloadWhilePlaying:Define.playStrategyNoDownload),
@@ -1520,6 +1527,26 @@ Item {
         }
         Assist.dlog("落盘","写入主内容区当前页面: ",route);
         uiState=_uiStateWith({"mainAreaPage":route});
+        return saveUIState();
+    }
+    /* 设置页分类: 只认五个合法取值, 其余回默认 */
+    function settingsTab() {
+        var one=uiState.settingsTab;
+        if(one==="play" || one==="cache" || one==="desktopLyrics" || one==="keys" || one==="about") {
+            return one;
+        }
+        return "play";
+    }
+    /* 写入设置页分类: 值没变时不写盘 */
+    function setSettingsTab(id) {
+        var one=String(id===undefined || id===null? "":id);
+        if(one!=="play" && one!=="cache" && one!=="desktopLyrics" && one!=="keys" && one!=="about") {
+            return false;
+        }
+        if(settingsTab()===one) {
+            return true;
+        }
+        uiState=_uiStateWith({"settingsTab":one});
         return saveUIState();
     }
     /* 桌面悬浮歌词窗口位置: 未记录过时返回 null, 由界面决定默认位置 */
