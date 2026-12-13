@@ -10,6 +10,10 @@ import "./"
  * 控件与列表的文本一律水平居中 */
 Item {
     id: root;
+    /* 可访问名: 读屏读出的下拉名称, 由使用方按可见标签传入 */
+    property string accessibleName: "";
+    Accessible.role: Accessible.ComboBox;
+    Accessible.name: root.accessibleName;
     /* 候选: [{label,value}] */
     property var options: [];
     /* 当前选中的值 */

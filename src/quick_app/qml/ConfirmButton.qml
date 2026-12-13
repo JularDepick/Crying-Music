@@ -8,6 +8,12 @@ import "./"
  * 组件只负责确认态的显示与计时, 不做任何业务判断 */
 CustomButtonA {
     id: root;
+    /* 可访问名: 读屏读出的按钮名称, 默认取空闲态文案 */
+    property string accessibleName: "";
+    Accessible.role: Accessible.Button;
+    Accessible.name: (root.accessibleName!==""? root.accessibleName
+                                               :(root.confirming? root.confirmLabel:root.label));
+    Accessible.onPressAction: root.clicked();
     /* 空闲态文案: 空串时只显示图标 */
     property string label: "";
     /* 确认态文案: 空串时沿用空闲态文案, 只换颜色 */

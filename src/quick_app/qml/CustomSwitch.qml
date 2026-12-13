@@ -9,8 +9,15 @@ Item {
     id: root;
     /* 当前开关状态 */
     property bool checked: false;
+    /* 可访问名: 读屏读出的开关名称, 由使用方按可见标签传入 */
+    property string accessibleName: "";
     /* 切换时发出: 参数是切换后的状态 */
     signal toggled(bool checked);
+    Accessible.role: Accessible.CheckBox;
+    Accessible.name: root.accessibleName;
+    Accessible.checkable: true;
+    Accessible.checked: root.checked;
+    Accessible.onPressAction: root.toggled(!root.checked);
     implicitWidth: 44;
     implicitHeight: 24;
     Rectangle {

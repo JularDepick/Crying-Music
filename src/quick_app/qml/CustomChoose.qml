@@ -9,6 +9,10 @@ import "./"
  * currentValue 由使用方持有, 选择后发出 chosen(value,index), 使用方写回自己的状态 */
 Item {
     id: root;
+    /* 可访问名: 读屏读出的分组名称, 由使用方按可见标签传入 */
+    property string accessibleName: "";
+    Accessible.role: Accessible.Grouping;
+    Accessible.name: root.accessibleName;
     /* 选项数组 */
     property var options: [];
     /* 当前选中的值: 与任何选项都不相等时全部不选中 */
