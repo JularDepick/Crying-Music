@@ -990,11 +990,28 @@ Item {
         Assist.dlog("落盘","写入快捷键: ",id," -> ",seq," 结果 ",ok);
         return ok;
     }
-    /* 快捷键: 单个动作恢复设计默认值 */
+    /* 快捷键: 某个动作当前生效的序列, 自定义优先, 没有自定义时取设计默认值 */
+    function effectiveShortcutOf(action) {
+        var id=String(action===undefined || action===null? "":action);
+        var custom=uiState.shortcutKeys;
+        if(custom!==null && custom!==undefined && typeof custom==="object"
+           && typeof custom[id]==="string" && custom[id]!=="") {
+            return String(custom[id]);
+        }
+        return (Define.shortcutKeys[id]===undefined? "":String(Define.shortcutKeys[id]));
+    }
+    /* 快捷键: 单个动作恢复设计默认值; 默认键位若已被别的动作占用则拒绝, 与手动改键同一口径 */
     function resetShortcutKey(action) {
         var id=String(action===undefined || action===null? "":action);
         if(Define.shortcutKeys[id]===undefined) {
             return false;
+        }
+        var def=String(Define.shortcutKeys[id]);
+        for(var other in Define.shortcutKeys) {
+            if(other!==id && effectiveShortcutOf(other)===def) {
+                Assist.dwarn("落盘","恢复默认失败: 默认键位已被占用 ",def," -> ",other);
+                return false;
+            }
         }
         var m={};
         for(var k in uiState.shortcutKeys) {

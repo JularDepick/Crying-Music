@@ -2898,7 +2898,11 @@ ApplicationWindow {
         if(desktopLyrics.visible===true) {
             desktopLyrics.posTracking=true;
         }
-        return window.saveDesktopLyricsPos();
+        /* 窗口关着时 saveDesktopLyricsPos 会因未开始跟踪而直接返回, 位置复位就白做了;
+         * 这里先夹回桌面内再直接写存储, 打开与关闭两种状态都能生效 */
+        window.clampDesktopLyricsToScreen();
+        return GlobalFileStorage.setDesktopLyricsPos(Math.round(desktopLyrics.x),
+                                                     Math.round(desktopLyrics.y));
     }
     /* 打开设置页的桌面歌词分类: 悬浮窗右键的快捷入口 */
     function openDesktopLyricsSettings() {

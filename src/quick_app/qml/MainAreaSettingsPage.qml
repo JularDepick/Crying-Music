@@ -200,8 +200,10 @@ MainAreaFatherPage {
                  0x3B:";",0x27:"'",0x5B:"[",0x5D:"]",0x5C:"\\",0x60:"`",
                  0x01000001:"Tab",0x01000003:"Backspace",0x01000004:"Return",
                  0x01000005:"Enter",0x01000007:"Delete",
-                 0x12:"Left",0x13:"Up",0x14:"Right",0x15:"Down",
-                 0x01000010:"Home",0x01000011:"End",0x01000015:"PageUp",0x01000016:"PageDown"};
+                 /* 方向键与翻页键都是 Qt 的扩展键码: 少写 0x01000000 前缀会让它们录不进来,
+                   * 也会把 Down 与 PageUp 串位 */
+                 0x01000012:"Left",0x01000013:"Up",0x01000014:"Right",0x01000015:"Down",
+                 0x01000010:"Home",0x01000011:"End",0x01000016:"PageUp",0x01000017:"PageDown"};
         if(map[code]!==undefined) {
             return map[code];
         }
@@ -272,6 +274,10 @@ MainAreaFatherPage {
         var owner=GlobalFileStorage.shortcutOwnerOf(seq);
         if(owner!=="" && owner!==capturingAction) {
             Assist.dlog("界面","按键绑定: 组合已被占用, 回退 ",seq);
+            if(mainArea_SettingsPage.theWindow!==null
+               && typeof mainArea_SettingsPage.theWindow.showTip==="function") {
+                mainArea_SettingsPage.theWindow.showTip("该组合已被其他动作占用");
+            }
             cancelCapture();
             return false;
         }
@@ -285,10 +291,14 @@ MainAreaFatherPage {
         cancelCapture();
         return true;
     }
-    /* 单个动作恢复默认键位 */
+    /* 单个动作恢复默认键位: 默认键位被别的动作占用时给出提示, 不只写日志 */
     function resetShortcut(actionId) {
         var ok=GlobalFileStorage.resetShortcutKey(actionId);
         Assist.dlog("界面","按键绑定恢复默认: ",actionId," 结果 ",ok);
+        if(ok!==true && mainArea_SettingsPage.theWindow!==null
+           && typeof mainArea_SettingsPage.theWindow.showTip==="function") {
+            mainArea_SettingsPage.theWindow.showTip("默认键位已被其他动作占用");
+        }
         return ok;
     }
     /* 切换分类: 同时把滚动位置复位, 新的一页从顶部开始 */
@@ -330,10 +340,15 @@ MainAreaFatherPage {
     function downloadsDirIsCustom() {
         return (GlobalFileStorage.downloadsDirOverride()!=="");
     }
-    /* 立即清理在线缓存: 封面与歌词一并删除, 只删本地缓存文件, 不动任何数据与偏好 */
+    /* 立即清理封面缓存: 只删封面文件, 不动歌词与任何偏好 */
     function clearCoverCache() {
-        var ok=(Server.clearCoverCache()===true && Server.clearLyricsCache()===true);
-        Assist.dlog("界面","清理封面与歌词缓存: ",ok);
+        var ok=(Server.clearCoverCache()===true);
+        Assist.dlog("界面","清理封面缓存: ",ok);
+    }
+    /* 立即清理歌词缓存: 会连歌词偏移索引一起清空, 因此由独立按钮触发 */
+    function clearLyricsCache() {
+        var ok=(Server.clearLyricsCache()===true);
+        Assist.dlog("界面","清理歌词缓存: ",ok);
     }
     /* 立即清理音频缓存: 只删本地缓存文件, 不动下载记录与播放数据 */
     function clearAudioCache() {
@@ -701,6 +716,35 @@ MainAreaFatherPage {
                     onConfirmed: {
                         mainArea_SettingsPage.clearCoverCache();
                         clearCacheBtn.reset();
+                    }
+                }
+            }
+            /* 歌词缓存: 与封面分开清理; 会连每首歌手动调过的歌词偏移一起清掉, 二次确认里写明 */
+            Text {
+                color: Define.textColor;
+                text: "歌词缓存";
+                font.pixelSize: 15;
+                font.weight: 400;
+            }
+            Text {
+                color: Define.forbdDarkColor;
+                text: "清理后全部歌词需要重新下载, 手动调过的歌词偏移也会一并清空";
+                font.pixelSize: 13;
+                font.weight: 400;
+                width: parent.width;
+                wrapMode: Text.WordWrap;
+            }
+            Row {
+                spacing: 10;
+                ConfirmButton {
+                    id: lyricsClearBtn;
+                    width: 100;
+                    height: 30;
+                    label: "立即清理";
+                    confirmLabel: "确认清理";
+                    onConfirmed: {
+                        mainArea_SettingsPage.clearLyricsCache();
+                        lyricsClearBtn.reset();
                     }
                 }
             }
