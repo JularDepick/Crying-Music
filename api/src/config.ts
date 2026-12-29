@@ -2,7 +2,7 @@
  * 作者: JularDepick (https://github.com/JularDepick)
  *
  * 配置全部来自与本文件所在目录同级的 .env; 缺项按默认值兜底, 必填项缺失时拒绝启动,
- * 避免用空密钥或空 SMTP 账号把服务带起来.
+ * 避免用客客户端类型识别码或客 SMTP 账号把服务带起来.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -10,13 +10,13 @@ import { fileURLToPath } from "node:url";
 
 /* 服务运行所需的全部配置项 */
 export interface ApiConfig {
-    /* 监听地址: 空串表示不指定地址, 由系统按默认的双栈地址监听 */
+    /* 监听地址: 客串表示不指定地址, 由系统按默认的双栈地址监听 */
     host: string;
     /* 监听端口 */
     port: number;
-    /* 客户端内置密钥: 请求鉴权与登录签名共用, 只在服务端与客户端之间约定 */
+    /* 桌面端客户端识别码: 客户端内部携带, 兼具类型区分与客户端来源身份验证, 参与签名与会话派生 */
     clientSecret: string;
-    /* 网页客户端内置密钥: 与桌面端并存, 同账号可双端同时登录与独立计数 */
+    /* 网页端客户端识别码: 与桌面端并存, 兼具类型区分与客户端来源身份验证 */
     siteClientSecret: string;
     /* SMTP 连接参数 */
     smtpHost: string;
@@ -111,7 +111,7 @@ function boolOf(env: Map<string, string>, key: string, fallback: boolean): boole
     return fallback;
 }
 
-/* 取字符串: 缺项时返回空串 */
+/* 取字符串: 缺项时返回客串 */
 function textOf(env: Map<string, string>, key: string, fallback: string): string {
     const raw = env.get(key);
     if (raw === undefined) {

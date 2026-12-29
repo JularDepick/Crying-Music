@@ -4,8 +4,8 @@
  * 两个接口:
  *   发送  POST api/code/send    {"email":"..."}            -> 发一封六位验证码邮件
  *   校验  POST api/code/verify  {"email":"...","code":"..."} -> 通过时回一份带签名的登录凭证与登录状态秘钥
- * 登录凭证的签名覆盖"邮箱 + 签发时刻", 客户端用同一个客户端密钥复核后落盘, 有效期由客户端决定.
- * 登录状态秘钥由同一密钥签出, 后续涉及用户的操作都要凭它做身份验证.
+ * 登录凭证的签名按客户端类型区分, 客户端用对应的客户端识别码复核后落盘, 有效期由客户端决定.
+ * 登录状态秘钥由对应的客户端识别码签出, 后续涉及用户的操作都要凭它验证登录用户会话.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomInt } from "node:crypto";
@@ -30,10 +30,10 @@ const EMAIL_MAX_LENGTH = 254;
 const CODE_PATTERN = /^[0-9]{6}$/;
 /* 登录状态秘钥的十六进制长度 */
 const SESSION_KEY_HEX_LENGTH = 64;
-/* 客户端标识: 桌面端与网页端各自独立, 与客户端内置密钥一一对应 */
+/* 客户端类型: 桌面端与网页端各自独立, 由客户端识别码判定 */
 export type ClientId = "quick_app" | "site";
 
-/* 按请求头里的客户端密钥判定来源: 不匹配时返回 null */
+/* 按请求头里的客户端识别码验证客户端来源并区分类型: 不匹配时返回 null */
 export function clientOf(req: IncomingMessage, config: ApiConfig): ClientId | null {
     const given = headerOf(req, "x-client-secret");
     if (sameHex(given, config.clientSecret)) {
@@ -150,7 +150,7 @@ export class CodeRoutes {
             return;
         }
         if (client === null) {
-            replyError(res, 401, "unauthorized", "客户端密钥无效");
+            replyError(res, 401, "unauthorized", "客户端识别码无效");
             return;
         }
         if (record.client === "site" && client !== "site") {
@@ -184,7 +184,7 @@ export class CodeRoutes {
         const sign = (client === "site"
             ? siteLoginSignOf(this.config.clientSecret, client, email, now)
             : loginSignOf(this.config.clientSecret, email, now));
-        /* 登录状态秘钥: 同一个客户端密钥签出, 之后涉及用户的操作都要凭它;
+        /* 登录状态秘钥: 由对应的客户端识别码签出, 之后涉及用户的操作都要凭它;
          * 每次登录换一个新秘钥, 同一邮箱同一端的旧秘钥同时作废, 另一端不受影响 */
         const sessionKey = sessionKeyOf(this.config.clientSecret, client, email, now,
                                         saltOf(SESSION_KEY_HEX_LENGTH));

@@ -33,14 +33,14 @@ api/
 
 请求与响应一律 `application/json`. 除健康检查外全部接口都要求请求头 `X-Client-Secret`; 用户四接口另要求请求头 `X-Session-Key`(登录状态秘钥), 缺秘钥或秘钥无效时直接拒绝.
 
-| 接口 | 方法 | 身份验证 |
+| 接口 | 方法 | 校验方式 |
 |:---:|:---:|:---|
-| `/api/code/send` | POST | 客户端密钥 |
-| `/api/code/verify` | POST | 客户端密钥 |
-| `/api/user/profile` | GET | 客户端密钥 + 登录状态秘钥 |
-| `/api/user/listen` | POST | 客户端密钥 + 登录状态秘钥 |
-| `/api/user/logout` | POST | 客户端密钥 + 登录状态秘钥 |
-| `/api/user/refresh` | POST | 客户端密钥 + 登录状态秘钥 |
+| `/api/code/send` | POST | 客户端识别码 |
+| `/api/code/verify` | POST | 客户端识别码 |
+| `/api/user/profile` | GET | 客户端识别码 + 登录状态秘钥 |
+| `/api/user/listen` | POST | 客户端识别码 + 登录状态秘钥 |
+| `/api/user/logout` | POST | 客户端识别码 + 登录状态秘钥 |
+| `/api/user/refresh` | POST | 客户端识别码 + 登录状态秘钥 |
 | `/api/health` | GET | 无 |
 
 ### 发送验证码
@@ -78,7 +78,7 @@ api/
   "sessionExpiresAt": 1762869600000, "message": "登录成功" }
 ```
 
-登录凭证的签名按客户端来源区分: 桌面端沿用 `HMAC-SHA256(CLIENT_SECRET, "login|" + 邮箱 + "|" + 签发时刻)`, 网页端使用 `HMAC-SHA256(SITE_CLIENT_SECRET, "login|site|" + 邮箱 + "|" + 签发时刻)`, 客户端用本端内置密钥复核后才落盘, 本地留存天数由客户端决定.
+登录凭证的签名按客户端来源区分: 桌面端沿用 `HMAC-SHA256(CLIENT_SECRET, "login|" + 邮箱 + "|" + 签发时刻)`, 网页端使用 `HMAC-SHA256(SITE_CLIENT_SECRET, "login|site|" + 邮箱 + "|" + 签发时刻)`, 客户端用本端客户端识别码复核后才落盘, 本地留存天数由客户端决定.
 登录状态秘钥是 `HMAC-SHA256(CLIENT_SECRET, "session|" + 客户端标识 + "|" + 邮箱 + "|" + 签发时刻 + "|" + 随机盐)`, 盐由服务端在每次校验通过时生成, 有效期 `SESSION_KEEP_DAYS` 天, 每次登录签发新秘钥并只作废同邮箱同端的旧秘钥, 另一端不受影响.
 
 ### 用户资料
@@ -117,7 +117,7 @@ api/
 
 ### 健康检查
 
-`GET /api/health` 回 `{ "ok": true, "service": "crying-music-code", "time": 毫秒 }`, 不需要密钥.
+`GET /api/health` 回 `{ "ok": true, "service": "crying-music-code", "time": 毫秒 }`, 不需要客户端识别码.
 
 ## 错误码
 
@@ -132,7 +132,7 @@ api/
 | 400 | expired | 验证码已过期 |
 | 400 | attempts_exceeded | 失败次数用尽, 需要重新获取 |
 | 400 | bad_code | 验证码不正确, 附带 remaining 剩余次数 |
-| 401 | unauthorized | 客户端密钥无效 |
+| 401 | unauthorized | 客户端识别码无效 |
 | 404 | bad_request | 接口不存在 |
 | 405 | bad_request | 方法不是 POST |
 | 429 | cooldown | 发送过于频繁, 附带 retryAfter 等待秒数 |
@@ -151,8 +151,8 @@ api/
 |:---:|:---:|:---:|
 | API_HOST | 0.0.0.0 | 监听地址; 留空表示不指定地址, 由系统按默认的双栈地址监听 |
 | API_PORT | 26714 | 监听端口 |
-| CLIENT_SECRET | 无(必填) | 桌面端内置密钥, 同时用于请求鉴权与登录凭证签名 |
-| SITE_CLIENT_SECRET | 无(必填) | 网页端内置密钥, 与桌面端并存 |
+| CLIENT_SECRET | 无(必填) | 桌面端客户端识别码, 同时用于来源识别与登录凭证签名 |
+| SITE_CLIENT_SECRET | 无(必填) | 网页端客户端识别码, 与桌面端并存 |
 | DB_FILE | ../data/cryingmusic.sqlite | 数据库文件, 相对路径按服务目录解析 |
 | CODE_TTL_SECONDS | 600 | 验证码有效期(秒) |
 | SEND_COOLDOWN_SECONDS | 60 | 同一邮箱两次发送的最短间隔(秒) |
@@ -198,7 +198,7 @@ pnpm run typecheck # 只做类型检查, 不产出编译产物
 ## 安全说明
 
 - 验证码只存摘要, 比对走常量时间比较
-- 接口只认请求头里的客户端密钥, 密钥不出现在 URL 与日志里
+- 接口按请求头里的客户端识别码验证客户端来源并区分类型, 识别码不出现在 URL 与日志里
 - 邮件投递失败时撤销本次验证码, 不让冷却时间白白占掉
-- 登录凭证的签名可离线复核, 但密钥随客户端分发, 它的作用限于发现本地文件被改动, 不是服务端的权限凭证
+- 登录凭证的签名可离线复核, 但识别码随客户端分发, 它的作用限于发现本地文件被改动与验证客户端来源, 不是登录用户的身份凭证; 登录用户身份由 `X-Session-Key` 验证
 - 登录状态秘钥用于识别请求属于哪个邮箱, 它随客户端与请求头传递, 只做个性化数据归属, 同样不作为权限凭证

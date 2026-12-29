@@ -1,7 +1,7 @@
 /* 泣水音乐 验证码服务: 摘要与签名
  * 作者: JularDepick (https://github.com/JularDepick)
  *
- * 验证码只存摘要, 登录凭证用同一个客户端密钥做 HMAC 签名, 客户端拿到后可以离线复核.
+ * 验证码只存摘要, 登录凭证用对应的客户端识别码做 HMAC 签名, 客户端拿到后可以离线复核.
  */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 

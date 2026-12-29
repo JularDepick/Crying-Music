@@ -68,7 +68,7 @@ async function main(): Promise<void> {
         }
         if (clientOf(req, config) === null) {
             console.warn("[服务] 拒绝未授权的请求: " + path + ", 来源 " + (req.socket.remoteAddress ?? ""));
-            replyError(res, 401, "unauthorized", "客户端密钥无效");
+            replyError(res, 401, "unauthorized", "客户端识别码无效");
             return;
         }
         if (isSend) {
@@ -78,7 +78,7 @@ async function main(): Promise<void> {
         await routes.verify(req, res);
     }
 
-    /* 登录状态与听歌时长: 鉴权用客户端密钥, 身份验证用请求头里的登录状态秘钥 */
+    /* 登录状态与听歌时长: 客户端识别码验证客户端来源并区分类型, 登录状态秘钥验证用户会话 */
     async function handleUser(req: IncomingMessage, res: ServerResponse): Promise<void> {
         const url = new URL(req.url ?? "/", "http://" + (req.headers.host ?? "localhost"));
         const path = url.pathname;
@@ -103,7 +103,7 @@ async function main(): Promise<void> {
         if (clientOf(req, config) === null) {
             console.warn("[服务] 拒绝未授权的用户请求: " + path + ", 来源 "
                          + (req.socket.remoteAddress ?? ""));
-            replyError(res, 401, "unauthorized", "客户端密钥无效");
+            replyError(res, 401, "unauthorized", "客户端识别码无效");
             return;
         }
         if (sessionKeyOfHeader(req) === "") {
