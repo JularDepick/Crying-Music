@@ -11,7 +11,7 @@ import { ApiStore } from "./db.ts";
 import { MailService } from "./mailer.ts";
 import { CodeRoutes, clientOf } from "./code.ts";
 import { UserRoutes } from "./user.ts";
-import { checkProtocolVersion, replyError, replyJson, replyPreflight, stampOf } from "./http.ts";
+import { checkProtocolVersion, replyError, replyJson, replyPreflight, sessionKeyOfHeader, stampOf } from "./http.ts";
 
 const API_PREFIX = "/api/";
 

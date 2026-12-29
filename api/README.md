@@ -31,7 +31,7 @@ api/
 
 ## 通信协议版本
 
-请求与响应一律 `application/json`. 全部业务请求携带 `X-Protocol-Version`, 值为 `1`(v0.1.0 单端契约)或 `2`(v0.2.0 双端契约); 缺该请求头时按 `1` 兼容老桌面端. 全部业务响应与 `OPTIONS` 预检响应均回传 `X-Protocol-Version`, 值为服务端当前主版本号, 由 `PROTOCOL_VERSION` 配置. 跨域预检放行 `Content-Type`, `X-Client-Secret`, `X-Session-Key` 与 `X-Protocol-Version`.
+请求与响应一律 `application/json`. 全部业务请求携带 `X-Protocol-Version`, 值为 `1`(v0.1.0 单端契约)或 `2`(v0.2.0 双端契约); 缺该请求头时按 `1` 兼容老桌面端. 全部业务响应与 `OPTIONS` 预检响应均回传 `X-Protocol-Version`, 值为服务端当前主版本号, 由 `PROTOCOL_VERSION` 配置. 跨域预检放行 `Content-Type`, `X-Client-Secret`, `X-Session-Key` 与 `X-Protocol-Version`, 并通过 `Access-Control-Expose-Headers` 向浏览器暴露响应头 `X-Protocol-Version`.
 
 校验顺序为先按 `X-Client-Secret` 常量时间验证来源并映射客户端类型, 再校验协议版本, 最后校验 `X-Session-Key` 与业务参数. 客户端协议版本高于服务端回 `409 protocol_too_new`, 低于服务端且不再支持时回 `409 protocol_unsupported`, 两者都附 `serverProtocolVersion`; 版本为 `1` 时按 v0.1.0 契约继续处理并回传 `X-Protocol-Version: 1`.
 

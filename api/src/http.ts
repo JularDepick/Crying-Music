@@ -36,6 +36,7 @@ export function replyJson(res: ServerResponse, status: number, payload: Record<s
         "Access-Control-Allow-Origin": "*",
         "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
         "Access-Control-Allow-Headers": "Content-Type, X-Client-Secret, X-Session-Key, X-Protocol-Version",
+        "Access-Control-Expose-Headers": "X-Protocol-Version",
         "X-Protocol-Version": String(protocolVersion),
         "Cache-Control": "no-store"
     });
@@ -48,6 +49,7 @@ export function replyPreflight(res: ServerResponse, protocolVersion: number): vo
         "Access-Control-Allow-Origin": "*",
         "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
         "Access-Control-Allow-Headers": "Content-Type, X-Client-Secret, X-Session-Key, X-Protocol-Version",
+        "Access-Control-Expose-Headers": "X-Protocol-Version",
         "X-Protocol-Version": String(protocolVersion),
         "Access-Control-Max-Age": "600",
         "Cache-Control": "no-store"
@@ -84,16 +86,22 @@ export function protocolVersionOf(req: IncomingMessage): number | null {
 export function checkProtocolVersion(req: IncomingMessage, res: ServerResponse,
                                      serverVersion: number, minVersion: number): boolean {
     const version = protocolVersionOf(req);
-    if (version === null || version > serverVersion) {
+    if (version === null) {
         replyError(res, 409, "protocol_too_new",
                    "通信协议版本不一致, 请更新客户端后重试",
-                   { serverProtocolVersion: serverVersion }, serverVersion);
+                   { serverProtocolVersion: serverVersion }, version ?? serverVersion);
+        return false;
+    }
+    if (version > serverVersion) {
+        replyError(res, 409, "protocol_too_new",
+                   "通信协议版本不一致, 请更新客户端后重试",
+                   { serverProtocolVersion: serverVersion }, version);
         return false;
     }
     if (version < minVersion) {
         replyError(res, 409, "protocol_unsupported",
                    "通信协议版本过低且已不再支持, 请更新客户端后重试",
-                   { serverProtocolVersion: serverVersion }, serverVersion);
+                   { serverProtocolVersion: serverVersion }, version);
         return false;
     }
     return true;

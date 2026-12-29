@@ -138,6 +138,11 @@ export class CodeRoutes {
 
     /* 校验验证码: 成功后签发带签名的登录凭证, 并把这次登录记进流水 */
     async verify(req: IncomingMessage, res: ServerResponse): Promise<void> {
+        const client = clientOf(req, this.config);
+        if (client === null) {
+            replyError(res, 401, "unauthorized", "客户端识别码无效", {}, this.protocolVersion);
+            return;
+        }
         let payload: unknown = null;
         try {
             payload = await readJsonBody(req, this.config.bodyLimitBytes);
@@ -156,10 +161,6 @@ export class CodeRoutes {
             return;
         }
         const now = Date.now();
-        if (client === null) {
-            replyError(res, 401, "unauthorized", "客户端识别码无效", {}, this.protocolVersion);
-            return;
-        }
         const secret = (client === "site" ? this.config.siteClientSecret : this.config.clientSecret);
         const record = this.store.codeOf(email, client);
         if (record === null) {

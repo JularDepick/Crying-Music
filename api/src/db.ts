@@ -51,7 +51,7 @@ export class ApiStore {
             "  code_hash TEXT NOT NULL,",
             "  expires_at INTEGER NOT NULL,",
             "  sent_at INTEGER NOT NULL,",
-            "  attempts INTEGER NOT NULL DEFAULT 0",
+            "  attempts INTEGER NOT NULL DEFAULT 0,",
             "  PRIMARY KEY (email, client)",
             ");",
             "CREATE INDEX IF NOT EXISTS codes_expires ON codes(expires_at);",
