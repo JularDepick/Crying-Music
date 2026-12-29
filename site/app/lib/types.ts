@@ -68,6 +68,13 @@ export interface ListenState {
   pendingSeconds: number;
 }
 
+/* 全端听歌明细: 固定覆盖桌面端与网页端 */
+export interface ClientListenDetail {
+  client: string;
+  totalSeconds: number;
+  daySeconds: number;
+}
+
 /* 用户页与交互状态: 头像与提示不落盘 */
 export interface UserUiState {
   phase: 0 | 1 | 2;
@@ -80,6 +87,8 @@ export interface UserUiState {
   avatarLarge: string;
   avatarRev: number;
   nowMs: number;
+  clients: ClientListenDetail[];
+  cooldownUntil: number;
 }
 
 export interface UserState {

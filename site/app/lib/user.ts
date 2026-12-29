@@ -1,15 +1,16 @@
 /* 用户系统: 验证码登录, 签名复核, 头像缓存, 资料拉取, 听歌上报与待补报 */
 import { readJson, writeJson, STORAGE_KEYS } from "./storage";
-import { requestUserApi } from "./userApi";
+import { requestUserApi, protocolMismatchMessage, type ApiResult } from "./userApi";
 import { verifyLoginSign, levelOf } from "./userSign";
 import { withBasePath } from "./basePath";
-import type { AccountRecord, ListenState, UserState, UserUiState } from "./types";
+import type { AccountRecord, ClientListenDetail, ListenState, UserState, UserUiState } from "./types";
 
 const LOGIN_KEEP_DAYS = 7;
 const RESEND_FALLBACK_SECONDS = 60;
 const AVATAR_SPEC_SMALL = 100;
 const AVATAR_SPEC_LARGE = 640;
 const AVATAR_CACHE = "cm-avatars";
+const SITE_DAILY_MAX_SECONDS = 18000;
 const EMAIL_PATTERN = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,24}$/;
 const CODE_PATTERN = /^[0-9]{6}$/;
 
@@ -53,8 +54,42 @@ function emptyUi(): UserUiState {
     avatarSmall: "",
     avatarLarge: "",
     avatarRev: 0,
-    nowMs: Date.now()
+    nowMs: Date.now(),
+    clients: [],
+    cooldownUntil: 0
   };
+}
+
+function normalizeClients(raw: unknown): ClientListenDetail[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const list: ClientListenDetail[] = [];
+  for (const item of raw) {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) {
+      continue;
+    }
+    const one = item as Record<string, unknown>;
+    if (one.client !== "quick_app" && one.client !== "site") {
+      continue;
+    }
+    const total = Number(one.totalSeconds);
+    const day = Number(one.daySeconds);
+    list.push({
+      client: one.client,
+      totalSeconds: Number.isFinite(total) && total > 0 ? Math.floor(total) : 0,
+      daySeconds: Number.isFinite(day) && day > 0 ? Math.floor(day) : 0
+    });
+  }
+  return list;
+}
+
+function sumClientSeconds(list: ClientListenDetail[]): number {
+  let sum = 0;
+  for (const one of list) {
+    sum += one.totalSeconds;
+  }
+  return sum;
 }
 
 function normalizeAccount(raw: unknown): AccountRecord {
@@ -130,8 +165,9 @@ export class UserService {
     const expireAt = account.loginAt > 0 ? account.loginAt + LOGIN_KEEP_DAYS * 86400000 : 0;
     const qqNumber = qqNumberOf(account.email);
     const resendLeftSeconds = ui.resendAt > ui.nowMs ? Math.ceil((ui.resendAt - ui.nowMs) / 1000) : 0;
+    const cooldown = Math.max(0, ui.cooldownUntil);
     const loggedIn = account.email !== "" && account.loginAt > 0 && this.state.signOk
-      && account.sessionKey !== "" && ui.nowMs < expireAt;
+      && account.sessionKey !== "" && ui.nowMs < expireAt && cooldown === 0;
     this.state = { ...this.state, expireAt, qqNumber, resendLeftSeconds, loggedIn };
   }
 
@@ -140,8 +176,17 @@ export class UserService {
       return;
     }
     this.clockTimer = window.setInterval(() => {
-      this.setUi({ nowMs: Date.now() });
+      const now = Date.now();
+      this.setUi({ nowMs: now });
     }, 1000);
+  }
+
+  private setCooldownUntil(raw: unknown): void {
+    const until = Number(raw);
+    const value = Number.isFinite(until) && until > Date.now() ? Math.floor(until) : 0;
+    if (value !== this.state.ui.cooldownUntil) {
+      this.setUi({ cooldownUntil: value });
+    }
   }
 
   private setUi(part: Partial<UserUiState>): void {
@@ -194,11 +239,21 @@ export class UserService {
       codeSent: false,
       codeSentTo: "",
       resendAt: 0,
+      clients: [],
+      cooldownUntil: 0,
       avatarSmall: "",
       avatarLarge: "",
       nowMs: Date.now()
     });
     this.setHint(true, hint);
+  }
+
+  private handleProtocolMismatch(result: ApiResult): boolean {
+    if (!result.protocolMismatch) {
+      return false;
+    }
+    this.setHint(true, protocolMismatchMessage(result));
+    return true;
   }
 
   /* 启动与进入用户页时复核: 先校签名, 再判保留期, 有效则补头像 */
@@ -266,6 +321,10 @@ export class UserService {
       this.setHint(true, "网络连接失败, 请重试");
       return false;
     }
+    if (this.handleProtocolMismatch(result)) {
+      this.setUi({ codeSent: was.codeSent, codeSentTo: was.codeSentTo, resendAt: was.resendAt });
+      return false;
+    }
     if (result.status >= 200 && result.status < 300 && result.body?.ok === true) {
       const cool = typeof result.body.cooldown === "number" ? result.body.cooldown : RESEND_FALLBACK_SECONDS;
       this.setUi({ codeSent: true, codeSentTo: email, resendAt: Date.now() + cool * 1000 });
@@ -304,6 +363,9 @@ export class UserService {
       this.setHint(true, "网络连接失败, 请重试");
       return false;
     }
+    if (this.handleProtocolMismatch(result)) {
+      return false;
+    }
     const body = result.body;
     if (result.status < 200 || result.status >= 300 || body === null || body.ok !== true
         || typeof body.email !== "string" || typeof body.issuedAt !== "number"
@@ -327,7 +389,7 @@ export class UserService {
     };
     this.saveAccount(account);
     this.patch({ signOk: true });
-    this.setUi({ codeSent: false, codeSentTo: "", resendAt: 0, nowMs: Date.now() });
+    this.setUi({ codeSent: false, codeSentTo: "", resendAt: 0, clients: [], cooldownUntil: 0, nowMs: Date.now() });
     this.setHint(false, "登录成功");
     void this.requestAvatars(true);
     void this.requestProfile();
@@ -345,7 +407,7 @@ export class UserService {
     }
     this.saveAccount(emptyAccount());
     this.patch({ signOk: false });
-    this.setUi({ codeSent: false, codeSentTo: "", resendAt: 0, nowMs: Date.now() });
+    this.setUi({ codeSent: false, codeSentTo: "", resendAt: 0, clients: [], cooldownUntil: 0, nowMs: Date.now() });
     this.setHint(false, "已退出登录");
   }
 
@@ -358,22 +420,31 @@ export class UserService {
     if (!result.sent) {
       return;
     }
+    if (this.handleProtocolMismatch(result)) {
+      return;
+    }
     if (result.status === 401) {
       this.clearAccountLocally("登录状态已失效, 请重新登录");
       return;
     }
     if (result.status >= 200 && result.status < 300 && result.body?.ok === true
-        && typeof result.body.totalSeconds === "number") {
-      this.setListenTotalSeconds(result.body.totalSeconds);
+        && (typeof result.body.totalSeconds === "number" || Array.isArray(result.body.clients))) {
+      const clients = normalizeClients(result.body.clients);
+      const total = clients.length > 0
+        ? sumClientSeconds(clients)
+        : typeof result.body.totalSeconds === "number" ? result.body.totalSeconds : 0;
+      this.setListenTotalSeconds(total, clients);
     }
   }
 
-  setListenTotalSeconds(seconds: number): void {
+  setListenTotalSeconds(seconds: number, clients?: ClientListenDetail[]): void {
     const total = Math.max(0, Math.floor(Number(seconds) || 0));
-    if (total === this.state.listen.totalSeconds) {
+    const nextClients = clients ?? this.state.ui.clients;
+    if (total === this.state.listen.totalSeconds && nextClients === this.state.ui.clients) {
       return;
     }
     this.saveListen({ ...this.state.listen, totalSeconds: total });
+    this.setUi({ clients: nextClients });
   }
 
   /* 上报一段听歌秒数: 仅确认未送达或明确拒绝时暂存待补报, 被中止时本段不计入 */
@@ -389,20 +460,40 @@ export class UserService {
       this.saveListen({ ...this.state.listen, pendingSeconds: carry + chunk });
       return;
     }
+    if (this.handleProtocolMismatch(result)) {
+      return;
+    }
     if (result.status === 401) {
       this.clearAccountLocally("登录状态已失效, 请重新登录");
+      return;
+    }
+    if (result.status === 429 && result.body?.code === "listen_cooldown") {
+      const until = Number(result.body.cooldownUntil);
+      this.setCooldownUntil(until);
       return;
     }
     if (result.status < 200 || result.status >= 300 || result.body?.ok !== true) {
       this.saveListen({ ...this.state.listen, pendingSeconds: carry + chunk });
       return;
     }
+    const clients = normalizeClients(result.body.clients);
+    const total = clients.length > 0
+      ? sumClientSeconds(clients)
+      : typeof result.body.totalSeconds === "number" ? Math.max(0, Math.floor(result.body.totalSeconds)) : this.state.listen.totalSeconds;
     const listen: ListenState = {
-      totalSeconds: typeof result.body.totalSeconds === "number"
-        ? Math.max(0, Math.floor(result.body.totalSeconds)):this.state.listen.totalSeconds,
+      totalSeconds: total,
       pendingSeconds: 0
     };
     this.saveListen(listen);
+    this.setUi({ clients });
+    const reason = result.body.cooldownReason;
+    const until = Number(result.body.cooldownUntil);
+    if ((reason === "daily_cap" || result.body.dailyReached === true)
+        && Number.isFinite(until) && until > Date.now()) {
+      this.setCooldownUntil(until);
+    } else if (this.state.ui.cooldownUntil > 0 && Date.now() >= this.state.ui.cooldownUntil) {
+      this.setCooldownUntil(0);
+    }
   }
 
   /* QQ 头像: 仅纯数字 QQ 邮箱取两档, 网页端用 Cache Storage 缓存, 退出不删 */

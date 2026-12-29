@@ -1,4 +1,4 @@
-/* 用户接口请求: 统一附加客户端密钥与可选登录状态秘钥, 分交互与后台两条通道 */
+/* 用户接口请求: 统一附加客户端密钥, 协议版本与可选登录状态秘钥, 校验响应头协议版本 */
 import { userApiUrl, apiConfig } from "./userApiConfig";
 
 export type ApiResult = {
@@ -6,11 +6,46 @@ export type ApiResult = {
   status: number;
   body: Record<string, unknown> | null;
   aborted: boolean;
+  protocolMismatch: boolean;
+  serverProtocolVersion: number | null;
+  mismatchReason: "missing" | "mismatch" | "";
 };
 
 const REPLY_TIMEOUT_MS = 12000;
 const interactive = { controller: null as AbortController | null };
 const quiet = { controller: null as AbortController | null };
+const PROTOCOL_HEADER = "X-Protocol-Version";
+
+function emptyResult(sent: boolean, status: number, aborted: boolean): ApiResult {
+  return { sent, status, body: null, aborted, protocolMismatch: false, serverProtocolVersion: null, mismatchReason: "" };
+}
+
+function parseProtocolVersion(raw: string | null): number | null {
+  if (raw === null) {
+    return null;
+  }
+  const text = raw.trim();
+  if (!/^[0-9]+$/.test(text)) {
+    return null;
+  }
+  const n = Number(text);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+export function protocolMismatchMessage(result: ApiResult): string {
+  if (!result.protocolMismatch) {
+    return "";
+  }
+  if (result.mismatchReason === "missing") {
+    return "通信协议版本响应头缺失, 服务端过旧或部署不完整, 请更新服务端或稍后重试";
+  }
+  const local = String(apiConfig.protocolVersion);
+  const remote = result.serverProtocolVersion === null ? "未知" : String(result.serverProtocolVersion);
+  if (result.status === 409 && (result.body?.code === "protocol_too_new" || result.body?.code === "protocol_unsupported")) {
+    return "通信协议版本不一致(本地 " + local + ", 服务端 " + remote + "), 请更新网页客户端后重试";
+  }
+  return "通信协议版本不一致(本地 " + local + ", 服务端 " + remote + "), 请更新网页客户端或服务端后重试";
+}
 
 function abortSlot(slot: { controller: AbortController | null }, done?: (res: ApiResult) => void): void {
   const old = slot.controller;
@@ -20,7 +55,7 @@ function abortSlot(slot: { controller: AbortController | null }, done?: (res: Ap
   slot.controller = null;
   old.abort();
   if (done !== undefined) {
-    done({ sent: false, status: 0, body: null, aborted: true });
+    done(emptyResult(false, 0, true));
   }
 }
 
@@ -48,7 +83,10 @@ export async function requestUserApi(
     }
   }, REPLY_TIMEOUT_MS);
   try {
-    const headers: Record<string, string> = { "X-Client-Secret": apiConfig.clientSecret };
+    const headers: Record<string, string> = {
+      "X-Client-Secret": apiConfig.clientSecret,
+      [PROTOCOL_HEADER]: String(apiConfig.protocolVersion)
+    };
     if (sessionKey !== "") {
       headers["X-Session-Key"] = sessionKey;
     }
@@ -72,10 +110,26 @@ export async function requestUserApi(
     } catch {
       body = null;
     }
-    return { sent: true, status: response.status, body, aborted: false };
+    const headerVersion = parseProtocolVersion(response.headers.get(PROTOCOL_HEADER));
+    const rawBodyVersion = body?.serverProtocolVersion;
+    const bodyVersion = typeof rawBodyVersion === "number" || typeof rawBodyVersion === "string"
+      ? parseProtocolVersion(String(rawBodyVersion))
+      : null;
+    const serverProtocolVersion = headerVersion ?? bodyVersion;
+    const mismatch = headerVersion === null || headerVersion !== apiConfig.protocolVersion;
+    const mismatchReason = headerVersion === null ? "missing" : mismatch ? "mismatch" : "";
+    return {
+      sent: true,
+      status: response.status,
+      body,
+      aborted: false,
+      protocolMismatch: mismatch,
+      serverProtocolVersion,
+      mismatchReason
+    };
   } catch {
     const aborted = controller.signal.aborted;
-    return { sent: false, status: 0, body: null, aborted };
+    return emptyResult(false, 0, aborted);
   } finally {
     window.clearTimeout(timer);
     if (slot.controller === controller) {

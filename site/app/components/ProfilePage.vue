@@ -29,6 +29,34 @@ const codeVisible = computed(() => {
 });
 
 const iconName = computed(() => levelIconOf(levelOf(state.value.listen.totalSeconds)));
+const clientRows = computed(() => {
+  const map = new Map<string, { label: string; totalSeconds: number; daySeconds: number }>();
+  for (const one of state.value.ui.clients) {
+    map.set(one.client, {
+      label: one.client === "quick_app" ? "桌面端" : "网页端",
+      totalSeconds: one.totalSeconds,
+      daySeconds: one.daySeconds
+    });
+  }
+  for (const client of ["quick_app", "site"]) {
+    if (!map.has(client)) {
+      map.set(client, { label: client === "quick_app" ? "桌面端" : "网页端", totalSeconds: 0, daySeconds: 0 });
+    }
+  }
+  return ["quick_app", "site"].map((key) => map.get(key)!);
+});
+const cooldownText = computed(() => {
+  const left = Math.ceil((state.value.ui.cooldownUntil - state.value.ui.nowMs) / 1000);
+  if (left <= 0) {
+    return "";
+  }
+  const h = Math.floor(left / 3600);
+  const m = Math.floor((left % 3600) / 60);
+  const s = left % 60;
+  return h > 0
+    ? "冷却剩余 " + String(h) + " 小时 " + String(m) + " 分"
+    : "冷却剩余 " + String(m) + " 分 " + String(s) + " 秒";
+});
 
 const submitEmail = () => {
   void user.sendCode(email.value);
@@ -119,6 +147,26 @@ onMounted(() => {
         </div>
       </div>
       <div :class="styles.divider" />
+      <div :class="styles.clientBlock">
+        <div :class="styles.clientTitle">全端听歌明细</div>
+        <table :class="styles.clientTable">
+          <thead>
+            <tr>
+              <th>客户端</th>
+              <th>累计时长</th>
+              <th>当日时长</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in clientRows" :key="row.label">
+              <td>{{ row.label }}</td>
+              <td>{{ listenStamp(row.totalSeconds) }}</td>
+              <td>{{ listenStamp(row.daySeconds) }}</td>
+            </tr>
+          </tbody>
+        </table>
+        <div v-if="cooldownText !== ''" :class="styles.cooldown">{{ cooldownText }}</div>
+      </div>
       <ConfirmButton label="退出登录" confirm-label="确认退出" :width="100" @confirm="user.logout()" />
     </div>
   </div>

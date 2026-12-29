@@ -149,3 +149,33 @@
   border-radius: 1px;
   background: var(--sub-grey);
 }
+
+.clientBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 440px;
+}
+
+.clientTitle {
+  font-size: 13px;
+  color: var(--btn-icon-color);
+}
+
+.clientTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  text-align: center;
+}
+
+.clientTable th,
+.clientTable td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--sub-grey);
+}
+
+.cooldown {
+  font-size: 12px;
+  color: var(--warn-red);
+}
