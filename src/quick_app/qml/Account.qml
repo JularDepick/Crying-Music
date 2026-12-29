@@ -95,7 +95,7 @@ Item {
         if(key==="") {
             return false;
         }
-        var want=AppFileHelper.hmacSha256Hex(key,"login|"+String(email)+"|"+String(issuedAt));
+        var want=AppFileHelper.hmacSha256Hex(key,"login|quick_app|"+String(email)+"|"+String(issuedAt));
         return (String(want).toLowerCase()===String(sign).toLowerCase());
     }
     /* 累计听歌秒数换算等级: 与服务端 levelOf 同一套公式,
@@ -403,6 +403,11 @@ Item {
             if(ok!==true) {
                 Assist.dwarn("用户","验证码校验未通过: 状态 ",status);
                 accountRoot.setHint(true,accountRoot.messageOf(status,body));
+                return;
+            }
+            if(body.client!==undefined && body.client!=="quick_app") {
+                Assist.dwarn("用户","服务端返回的客户端标识不匹配: ",body.client);
+                accountRoot.setHint(true,"登录失败, 请重试");
                 return;
             }
             if(accountRoot.verifySign(body.email,body.issuedAt,body.sign)!==true) {
