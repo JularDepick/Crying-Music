@@ -1,5 +1,5 @@
 /* 用户接口请求: 统一附加客户端密钥, 协议版本与可选登录状态秘钥, 校验响应头协议版本 */
-import { userApiUrl, apiConfig } from "./userApiConfig";
+import { userApiUrls, apiConfig } from "./userApiConfig";
 
 export type ApiResult = {
   sent: boolean;
@@ -82,6 +82,7 @@ export async function requestUserApi(
       controller.abort();
     }
   }, REPLY_TIMEOUT_MS);
+  let response: Response | null = null;
   try {
     const headers: Record<string, string> = {
       "X-Client-Secret": apiConfig.clientSecret,
@@ -93,14 +94,30 @@ export async function requestUserApi(
     if (method === "POST") {
       headers["Content-Type"] = "application/json";
     }
-    const response = await fetch(userApiUrl(path), {
-      method,
-      headers,
-      body: method === "POST" ? JSON.stringify(payload ?? {}) : undefined,
-      credentials: "omit",
-      cache: "no-store",
-      signal: controller.signal
-    });
+    const urls = userApiUrls(path);
+    let lastError: unknown = null;
+    for (let i = 0; i < urls.length; i += 1) {
+      try {
+        response = await fetch(urls[i], {
+          method,
+          headers,
+          body: method === "POST" ? JSON.stringify(payload ?? {}) : undefined,
+          credentials: "omit",
+          cache: "no-store",
+          signal: controller.signal
+        });
+        break;
+      } catch (error) {
+        if (controller.signal.aborted) {
+          throw error;
+        }
+        lastError = error;
+      }
+    }
+    if (response === null) {
+      throw (lastError ?? new Error("no response"));
+    }
+
     let body: Record<string, unknown> | null = null;
     try {
       const parsed: unknown = await response.json();

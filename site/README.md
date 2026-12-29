@@ -38,7 +38,7 @@ pnpm typecheck
 - 现代浏览器, 支持 Fetch, Cache Storage, Web Crypto 与 ES2022
 - 建议在 https 或 localhost 下访问, 缓存与登录签名复核需要安全上下文
 - 在线曲库的元信息源需要允许跨域访问
-- 用户服务接口需要允许跨域访问, 接口基址与内置密钥集中在 `app/lib/userApi.ts`
+- 用户服务接口需要允许跨域访问, 接口基址候选与客户端识别码集中在 `app/lib/userApiConfig.ts`
 - 首次播放需要一次用户操作, 之后由播放栏控制
 
 ## 技术形态
