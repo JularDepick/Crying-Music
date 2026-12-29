@@ -14,6 +14,10 @@ export interface ApiConfig {
     host: string;
     /* 监听端口 */
     port: number;
+    /* 服务端当前通信协议主版本号 */
+    protocolVersion: number;
+    /* 服务端支持的最低通信协议主版本号 */
+    minProtocolVersion: number;
     /* 桌面端客户端识别码: 客户端内部携带, 兼具类型区分与客户端来源身份验证, 参与签名与会话派生 */
     clientSecret: string;
     /* 网页端客户端识别码: 与桌面端并存, 兼具类型区分与客户端来源身份验证 */
@@ -145,6 +149,8 @@ export function loadConfig(): ApiConfig {
         /* 默认只绑 IPv4 的全部地址, 与样例 .env 一致; 要 IPv6 或只监听本机时改这一项 */
         host: textOf(env, "API_HOST", "0.0.0.0"),
         port: intOf(env, "API_PORT", 26714),
+        protocolVersion: intOf(env, "PROTOCOL_VERSION", 2),
+        minProtocolVersion: intOf(env, "MIN_PROTOCOL_VERSION", 1),
         clientSecret: clientSecret,
         siteClientSecret: siteClientSecret,
         smtpHost: smtpHost,
