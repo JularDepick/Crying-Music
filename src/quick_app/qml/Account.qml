@@ -210,20 +210,27 @@ Item {
         Assist.dwarn("用户","协议版本不被服务端接受: ",code,", 服务端版本 ",ver);
         return true;
     }
-    /* 响应头协议版本校验: 缺失或不一致时按协议不匹配处理, 给出明确反馈 */
-    function protocolMismatchOf(xhr) {
+    /* 响应头协议版本校验: 仅对本服务有效 JSON 响应判定协议不匹配,
+     * 网络不可达或非 JSON 错误页交给原有失败路径处理 */
+    function protocolMismatchOf(xhr,body) {
+        if(body===null || body===undefined || typeof body!=="object" || Array.isArray(body)===true) {
+            return "";
+        }
         var raw="";
         try {
             raw=String(xhr.getResponseHeader("X-Protocol-Version")===null
                        ? "":xhr.getResponseHeader("X-Protocol-Version")).trim();
         } catch(e) {
+            Assist.dwarn("用户","读取协议版本响应头失败: 状态 ",xhr.status);
             return "通信协议版本不一致, 服务端响应缺少协议版本头, 请更新服务端或稍后重试";
         }
         if(raw==="") {
+            Assist.dwarn("用户","协议版本响应头缺失: 状态 ",xhr.status);
             return "通信协议版本不一致, 服务端响应缺少协议版本头, 请更新服务端或稍后重试";
         }
         var num=Number(raw);
         if(!(/^[0-9]+$/.test(raw)) || num!==Define.protocolVersion) {
+            Assist.dwarn("用户","协议版本不一致: 状态 ",xhr.status,", 服务端版本 ",raw);
             return "通信协议版本不一致, 服务端协议版本为 "+raw+", 请更新客户端后重试";
         }
         return "";
@@ -319,16 +326,19 @@ Item {
                 accountRoot.setSlotXhr(slot,null);
             }
             accountRoot.timerOf(slot).stop();
-            var mismatchText=accountRoot.protocolMismatchOf(xhr);
-            if(mismatchText!=="") {
-                accountRoot.noteProtocolMismatch(mismatchText);
-                return;
-            }
             var body=null;
             try {
                 body=JSON.parse(xhr.responseText);
             } catch(e2) {
                 body=null;
+            }
+            /* 只有拿到本服务有效 JSON 响应后才校验协议版本响应头 */
+            if(body!==null && typeof body==="object" && Array.isArray(body)===false) {
+                var mismatchText=accountRoot.protocolMismatchOf(xhr,body);
+                if(mismatchText!=="") {
+                    accountRoot.noteProtocolMismatch(mismatchText);
+                    return;
+                }
             }
             /* 409 协议错误优先于通用失败文案, 读取 serverProtocolVersion 提示更新客户端 */
             if(accountRoot.handleProtocolBody(xhr.status,body)===true) {

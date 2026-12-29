@@ -1097,16 +1097,29 @@ ApplicationWindow {
         if(list===undefined || list===null || list.length<=0) {
             return null;
         }
-        var left=list[0].x;
-        var top=list[0].y;
-        var right=list[0].x+list[0].width;
-        var bottom=list[0].y+list[0].height;
-        for(var i=1;i<list.length;i++) {
+        /* Qt 6 的屏幕信息只有 virtualX/virtualY, 没有 x/y; 逐块取有效坐标, 避免 NaN 进入夹取 */
+        var left=NaN;
+        var top=NaN;
+        var right=NaN;
+        var bottom=NaN;
+        for(var i=0;i<list.length;i++) {
             var s=list[i];
-            left=Math.min(left,s.x);
-            top=Math.min(top,s.y);
-            right=Math.max(right,s.x+s.width);
-            bottom=Math.max(bottom,s.y+s.height);
+            var sx=(s.virtualX!==undefined? s.virtualX:s.x);
+            var sy=(s.virtualY!==undefined? s.virtualY:s.y);
+            if(!Number.isFinite(sx) || !Number.isFinite(sy)
+               || !Number.isFinite(s.width) || !Number.isFinite(s.height)) {
+                continue;
+            }
+            var sr=sx+s.width;
+            var sb=sy+s.height;
+            if(!Number.isFinite(left) || sx<left) { left=sx; }
+            if(!Number.isFinite(top) || sy<top) { top=sy; }
+            if(!Number.isFinite(right) || sr>right) { right=sr; }
+            if(!Number.isFinite(bottom) || sb>bottom) { bottom=sb; }
+        }
+        if(!Number.isFinite(left) || !Number.isFinite(top)
+           || !Number.isFinite(right) || !Number.isFinite(bottom)) {
+            return null;
         }
         return ({"x":left,"y":top,"w":right-left,"h":bottom-top});
     }
@@ -1122,6 +1135,11 @@ ApplicationWindow {
         }
         var b=window.desktopBounds();
         if(b===null) {
+            Assist.dlog("界面","主窗口夹取跳过: desktopBounds 为空");
+            return false;
+        }
+        if(!Number.isFinite(b.x) || !Number.isFinite(b.y)
+           || !Number.isFinite(b.w) || !Number.isFinite(b.h)) {
             return false;
         }
         /* 桌面比窗口还小时, 右下边界会小于左上边界, 下界先夹一次, 保证不翻到桌面外 */
@@ -1129,6 +1147,9 @@ ApplicationWindow {
         var maxY=b.y+Math.max(0,b.h-window.height);
         var x=Math.min(Math.max(window.x,b.x),maxX);
         var y=Math.min(Math.max(window.y,b.y),maxY);
+        if(!Number.isFinite(x) || !Number.isFinite(y)) {
+            return false;
+        }
         if(x===window.x && y===window.y) {
             return false;
         }
@@ -1136,6 +1157,8 @@ ApplicationWindow {
         window.x=x;
         window.y=y;
         window.clampingMainWindow=false;
+        Assist.dlog("界面","主窗口夹取: 从 ",window.x,",",window.y," 到 ",x,",",y,
+                     ", 桌面 ",b.x,",",b.y,",",b.w,"x",b.h,", 窗口 ",window.width,"x",window.height);
         return true;
     }
     /* 窗口级过渡: 只动内容层的 opacity 与 scale, 不改窗口几何, 避免与系统的
@@ -1340,6 +1363,7 @@ ApplicationWindow {
         interval: 150;
         repeat: false;
         onTriggered: {
+            Assist.dlog("界面","主窗口停手夹取计时触发: ",window.x,",",window.y);
             window.clampMainWindowToScreen();
         }
     }
@@ -1355,11 +1379,13 @@ ApplicationWindow {
     }
     onXChanged: {
         if(window.clampingMainWindow!==true && window.visible===true) {
+            Assist.dlog("界面","主窗口 x 变化: ",window.x,",",window.y);
             windowClampDebounce.restart();
         }
     }
     onYChanged: {
         if(window.clampingMainWindow!==true && window.visible===true) {
+            Assist.dlog("界面","主窗口 y 变化: ",window.x,",",window.y);
             windowClampDebounce.restart();
         }
     }
@@ -1449,6 +1475,7 @@ ApplicationWindow {
                 var my=mouse.y;
                 var d=Define.windowPadding-Define.edgeMouseAreaD;
                 if(mx<d || my<d || mx>(leftSidebar.width+mainArea.width+d) || my>(leftSidebar.height+d)) {
+                    Assist.dlog("界面","画布边缘发起系统移动: ",window.x,",",window.y);
                     window.startSystemMove();
                 }
             }
@@ -1742,6 +1769,7 @@ ApplicationWindow {
                 onPositionChanged: {
                     if (pressed && (!isDragging)) {
                         isDragging=true;
+                        Assist.dlog("界面","顶栏发起系统移动: ",window.x,",",window.y);
                         window.startSystemMove();
                     }
                 }
@@ -2651,6 +2679,7 @@ ApplicationWindow {
                 if(mouse.button===Qt.LeftButton) {
                     if(desktopLyrics.startSystemMove()===true) {
                         desktopLyricsDrag.systemMoving=true;
+                        Assist.dlog("界面","悬浮歌词发起系统移动: ",desktopLyrics.x,",",desktopLyrics.y);
                     }
                 }
             }
@@ -2660,6 +2689,7 @@ ApplicationWindow {
                     desktopLyricsDrag.systemMoving=false;
                     /* 系统移动结束后夹回屏内并补写位置 */
                     window.clampDesktopLyricsToScreen();
+                    Assist.dlog("界面","悬浮歌词系统移动松开后夹取: ",desktopLyrics.x,",",desktopLyrics.y);
                     if(desktopLyrics.posTracking===true) {
                         desktopLyricsPosTimer.restart();
                     }
@@ -2707,6 +2737,7 @@ ApplicationWindow {
             interval: 120;
             repeat: false;
             onTriggered: {
+                Assist.dlog("界面","悬浮歌词停手夹取计时触发: ",desktopLyrics.x,",",desktopLyrics.y);
                 window.clampDesktopLyricsToScreen();
             }
         }
@@ -2714,6 +2745,7 @@ ApplicationWindow {
             if(desktopLyrics.posTracking===true) {
                 desktopLyricsPosTimer.restart();
                 if(desktopLyrics.clamping!==true) {
+                    Assist.dlog("界面","悬浮歌词 x 变化: ",desktopLyrics.x,",",desktopLyrics.y);
                     desktopLyricsClampDebounce.restart();
                 }
             }
@@ -2722,6 +2754,7 @@ ApplicationWindow {
             if(desktopLyrics.posTracking===true) {
                 desktopLyricsPosTimer.restart();
                 if(desktopLyrics.clamping!==true) {
+                    Assist.dlog("界面","悬浮歌词 y 变化: ",desktopLyrics.x,",",desktopLyrics.y);
                     desktopLyricsClampDebounce.restart();
                 }
             }
@@ -2742,8 +2775,14 @@ ApplicationWindow {
         if(s===null) {
             return false;
         }
-        desktopLyrics.x=Math.round(s.x+(s.width-desktopLyrics.width)/2);
-        desktopLyrics.y=Math.round(s.y+s.height-desktopLyrics.height-Define.desktopLyricsBottomGap);
+        var sx=(s.virtualX!==undefined? s.virtualX:s.x);
+        var sy=(s.virtualY!==undefined? s.virtualY:s.y);
+        if(!Number.isFinite(sx) || !Number.isFinite(sy)
+           || !Number.isFinite(s.width) || !Number.isFinite(s.height)) {
+            return false;
+        }
+        desktopLyrics.x=Math.round(sx+(s.width-desktopLyrics.width)/2);
+        desktopLyrics.y=Math.round(sy+s.height-desktopLyrics.height-Define.desktopLyricsBottomGap);
         /* 屏幕比窗口还窄或还矮时上面的默认位置会落到屏外, 先夹一次再交给调用方落盘 */
         window.clampDesktopLyricsToScreen();
         return true;
@@ -2756,7 +2795,10 @@ ApplicationWindow {
         }
         for(var i=0;i<list.length;i++) {
             var s=list[i];
-            if(px>=s.x && px<(s.x+s.width) && py>=s.y && py<(s.y+s.height)) {
+            var sx=(s.virtualX!==undefined? s.virtualX:s.x);
+            var sy=(s.virtualY!==undefined? s.virtualY:s.y);
+            if(Number.isFinite(sx) && Number.isFinite(sy)
+               && px>=sx && px<(sx+s.width) && py>=sy && py<(sy+s.height)) {
                 return true;
             }
         }
@@ -2770,7 +2812,13 @@ ApplicationWindow {
         }
         for(var i=0;i<list.length;i++) {
             var s=list[i];
-            if(px>=s.x && px<(s.x+s.width) && py>=s.y && py<(s.y+s.height)) {
+            var sx=(s.virtualX!==undefined? s.virtualX:s.x);
+            var sy=(s.virtualY!==undefined? s.virtualY:s.y);
+            if(!Number.isFinite(sx) || !Number.isFinite(sy)
+               || !Number.isFinite(s.width) || !Number.isFinite(s.height)) {
+                continue;
+            }
+            if(px>=sx && px<(sx+s.width) && py>=sy && py<(sy+s.height)) {
                 return s;
             }
         }
@@ -2778,8 +2826,14 @@ ApplicationWindow {
         var bestD=1e18;
         for(var j=0;j<list.length;j++) {
             var t=list[j];
-            var dx=px-Math.max(t.x,Math.min(px,t.x+t.width));
-            var dy=py-Math.max(t.y,Math.min(py,t.y+t.height));
+            var tx=(t.virtualX!==undefined? t.virtualX:t.x);
+            var ty=(t.virtualY!==undefined? t.virtualY:t.y);
+            if(!Number.isFinite(tx) || !Number.isFinite(ty)
+               || !Number.isFinite(t.width) || !Number.isFinite(t.height)) {
+                continue;
+            }
+            var dx=px-Math.max(tx,Math.min(px,tx+t.width));
+            var dy=py-Math.max(ty,Math.min(py,ty+t.height));
             var d=dx*dx+dy*dy;
             if(d<bestD) {
                 bestD=d;
@@ -2792,6 +2846,12 @@ ApplicationWindow {
     function moveDesktopLyrics(nx,ny) {
         var b=window.desktopBounds();
         if(b===null) {
+            Assist.dlog("界面","悬浮歌词夹取跳过: desktopBounds 为空");
+            return false;
+        }
+        if(!Number.isFinite(b.x) || !Number.isFinite(b.y)
+           || !Number.isFinite(b.w) || !Number.isFinite(b.h)
+           || !Number.isFinite(nx) || !Number.isFinite(ny)) {
             return false;
         }
         /* 与主窗口同一口径: 按桌面并集夹取, 跨度可以跨屏, 但不出桌面外沿;
@@ -2808,6 +2868,8 @@ ApplicationWindow {
         desktopLyrics.x=x;
         desktopLyrics.y=y;
         desktopLyrics.clamping=false;
+        Assist.dlog("界面","悬浮歌词夹取: 从 ",desktopLyrics.x,",",desktopLyrics.y," 到 ",x,",",y,
+                     ", 目标 ",nx,",",ny,", 桌面 ",b.x,",",b.y,",",b.w,"x",b.h);
         return true;
     }
     /* 把悬浮歌词夹回屏幕内: 以当前位置为目标再走一次夹取 */
