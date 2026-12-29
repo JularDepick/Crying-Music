@@ -34,6 +34,8 @@ Item {
      * 通道内新请求中止旧请求, 通道之间互不干扰, 因此定时的听歌上报不会打断登录 */
     property var pendingXhr: null;
     property var pendingQuietXhr: null;
+    /* 协议不匹配时停止后续业务请求, 保留本地登录记录, 只提示用户更新对应一侧 */
+    property bool protocolMismatch: false;
 
     /* 落盘记录里的字段: 邮箱, 登录时刻, 签名与登录状态秘钥 */
     readonly property string email:
@@ -95,7 +97,7 @@ Item {
         if(key==="") {
             return false;
         }
-        var want=AppFileHelper.hmacSha256Hex(key,"login|quick_app|"+String(email)+"|"+String(issuedAt));
+        var want=AppFileHelper.hmacSha256Hex(key,"login|"+String(email)+"|"+String(issuedAt));
         return (String(want).toLowerCase()===String(sign).toLowerCase());
     }
     /* 累计听歌秒数换算等级: 与服务端 levelOf 同一套公式,
@@ -192,6 +194,46 @@ Item {
         }
         return "请求失败(状态 "+String(status)+")";
     }
+    /* 409 协议错误: 读取 serverProtocolVersion 并给出更新客户端的明确反馈, 不重试不清登录记录 */
+    function handleProtocolBody(status,body) {
+        if(status!==409 || body===null || body===undefined) {
+            return false;
+        }
+        var code=String(body.code===undefined || body.code===null? "":body.code);
+        if(code!=="protocol_too_new" && code!=="protocol_unsupported") {
+            return false;
+        }
+        var ver=(typeof body.serverProtocolVersion==="number" && body.serverProtocolVersion>0
+                 ? String(body.serverProtocolVersion):"新版本");
+        noteProtocolMismatch("通信协议版本不一致, 服务端协议版本为 "+ver+
+                             ", 请更新客户端或服务端后重试");
+        Assist.dwarn("用户","协议版本不被服务端接受: ",code,", 服务端版本 ",ver);
+        return true;
+    }
+    /* 响应头协议版本校验: 缺失或不一致时按协议不匹配处理, 给出明确反馈 */
+    function protocolMismatchOf(xhr) {
+        var raw="";
+        try {
+            raw=String(xhr.getResponseHeader("X-Protocol-Version")===null
+                       ? "":xhr.getResponseHeader("X-Protocol-Version")).trim();
+        } catch(e) {
+            return "通信协议版本不一致, 服务端响应缺少协议版本头, 请更新服务端或稍后重试";
+        }
+        if(raw==="") {
+            return "通信协议版本不一致, 服务端响应缺少协议版本头, 请更新服务端或稍后重试";
+        }
+        var num=Number(raw);
+        if(!(/^[0-9]+$/.test(raw)) || num!==Define.protocolVersion) {
+            return "通信协议版本不一致, 服务端协议版本为 "+raw+", 请更新客户端后重试";
+        }
+        return "";
+    }
+    /* 协议不匹配统一落提示: 只反馈一次, 不反复重试也不清除本地登录记录 */
+    function noteProtocolMismatch(text) {
+        protocolMismatch=true;
+        setHint(true,text);
+        Assist.dwarn("用户",text);
+    }
     /* 发一次 JSON POST: 无论成败都回一次 onDone(是否收到响应, 状态码, 解析后的对象);
      * 同一通道内只允许一个在途请求, 新请求会先中止旧的 */
     function post(path,payload,onDone,quiet) {
@@ -232,6 +274,9 @@ Item {
     /* 发送 JSON 请求的公共实现: withSession 为真时把登录状态秘钥放进 X-Session-Key;
      * quiet 为真时走后台通道, 既不中止交互通道的请求, 也不被它们中止 */
     function sendJson(method,path,payload,withSession,onDone,quiet) {
+        if(protocolMismatch===true) {
+            return false;
+        }
         var slot=(quiet===true? "quiet":"interactive");
         var old=slotXhrOf(slot);
         if(old!==null) {
@@ -274,11 +319,20 @@ Item {
                 accountRoot.setSlotXhr(slot,null);
             }
             accountRoot.timerOf(slot).stop();
+            var mismatchText=accountRoot.protocolMismatchOf(xhr);
+            if(mismatchText!=="") {
+                accountRoot.noteProtocolMismatch(mismatchText);
+                return;
+            }
             var body=null;
             try {
                 body=JSON.parse(xhr.responseText);
             } catch(e2) {
                 body=null;
+            }
+            /* 409 协议错误优先于通用失败文案, 读取 serverProtocolVersion 提示更新客户端 */
+            if(accountRoot.handleProtocolBody(xhr.status,body)===true) {
+                return;
             }
             onDone(true,xhr.status,body);
         };
@@ -288,6 +342,7 @@ Item {
                 xhr.setRequestHeader("Content-Type","application/json");
             }
             xhr.setRequestHeader("X-Client-Secret",String(Server.api.client_secret));
+            xhr.setRequestHeader("X-Protocol-Version",String(Define.protocolVersion));
             if(withSession===true) {
                 xhr.setRequestHeader("X-Session-Key",sessionKey);
             }
@@ -458,6 +513,7 @@ Item {
         codeSentTo="";
         resendAt=0;
         nowMs=Date.now();
+        protocolMismatch=false;
         setHint(false,"已退出登录");
         return true;
     }

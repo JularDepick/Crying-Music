@@ -183,6 +183,8 @@ Item {
     property int loginKeepDays: 7;
     property int loginRequestTimeoutMs: 12000;
     property int loginResendFallbackSeconds: 60;
+    /* 用户接口通信协议主版本号: 与项目版本号解耦, 全部业务请求与响应头都校验此值 */
+    readonly property int protocolVersion: 2;
     /* 用户页提示行的自动消失时长: 与完成提示浮层同一口径, 不长时间占位 */
     property int loginHintFadeMs: 4000;
     /* QQ 头像: 两档清晰度, 大图用于用户页, 小图用于左侧栏, 均由 qlogo 按 QQ 号取;
