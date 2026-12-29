@@ -29,9 +29,24 @@ export function replyJson(res: ServerResponse, status: number, payload: Record<s
     res.writeHead(status, {
         "Content-Type": "application/json; charset=utf-8",
         "Content-Length": String(body.length),
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type, X-Client-Secret, X-Session-Key",
         "Cache-Control": "no-store"
     });
     res.end(body);
+}
+
+/* 预检请求: 浏览器跨域带自定义头前先问一次, 按固定白名单放行 */
+export function replyPreflight(res: ServerResponse): void {
+    res.writeHead(204, {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type, X-Client-Secret, X-Session-Key",
+        "Access-Control-Max-Age": "600",
+        "Cache-Control": "no-store"
+    });
+    res.end();
 }
 
 /* 回一份错误: 失败响应只有三种字段 */
