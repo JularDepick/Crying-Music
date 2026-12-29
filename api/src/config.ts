@@ -16,6 +16,8 @@ export interface ApiConfig {
     port: number;
     /* 客户端内置密钥: 请求鉴权与登录签名共用, 只在服务端与客户端之间约定 */
     clientSecret: string;
+    /* 网页客户端内置密钥: 与桌面端并存, 同账号可双端同时登录与独立计数 */
+    siteClientSecret: string;
     /* SMTP 连接参数 */
     smtpHost: string;
     smtpPort: number;
@@ -44,6 +46,8 @@ export interface ApiConfig {
     listenDailyMaxSeconds: number;
     /* 同一邮箱两次听歌上报的最短间隔(秒) */
     listenCooldownSeconds: number;
+    /* 网页端每天最多计入的听歌秒数: 与桌面端各自独立计算 */
+    listenDailyMaxSiteSeconds: number;
 }
 
 /* 服务目录: .env 与默认数据库文件都相对它定位, 与启动时的工作目录无关 */
@@ -129,6 +133,7 @@ export function loadConfig(): ApiConfig {
         return v;
     };
     const clientSecret = need("CLIENT_SECRET");
+    const siteClientSecret = need("SITE_CLIENT_SECRET");
     const smtpHost = need("SMTP_HOST");
     const smtpUser = need("SMTP_USER");
     const smtpPassword = need("SMTP_PASSWORD");
@@ -141,6 +146,7 @@ export function loadConfig(): ApiConfig {
         host: textOf(env, "API_HOST", "0.0.0.0"),
         port: intOf(env, "API_PORT", 26714),
         clientSecret: clientSecret,
+        siteClientSecret: siteClientSecret,
         smtpHost: smtpHost,
         smtpPort: intOf(env, "SMTP_PORT", 465),
         smtpSecure: boolOf(env, "SMTP_SECURE", true),
@@ -157,7 +163,8 @@ export function loadConfig(): ApiConfig {
         sessionKeepDays: intOf(env, "SESSION_KEEP_DAYS", 7),
         listenChunkSeconds: intOf(env, "LISTEN_CHUNK_SECONDS", 10),
         listenDailyMaxSeconds: intOf(env, "LISTEN_DAILY_MAX_SECONDS", 18000),
-        listenCooldownSeconds: intOf(env, "LISTEN_COOLDOWN_SECONDS", 5)
+        listenCooldownSeconds: intOf(env, "LISTEN_COOLDOWN_SECONDS", 5),
+        listenDailyMaxSiteSeconds: intOf(env, "LISTEN_DAILY_MAX_SITE_SECONDS", 18000)
     };
     return config;
 }

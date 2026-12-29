@@ -15,25 +15,25 @@ export function sha256Hex(message: string): string {
     return createHash("sha256").update(message, "utf8").digest("hex");
 }
 
-/* 验证码摘要: 把邮箱一并拌进去, 同一个验证码换个邮箱就不成立 */
-export function codeDigestOf(secret: string, email: string, code: string): string {
+/* 验证码摘要: 把邮箱与端一并拌进去, 同一个验证码换个邮箱或端就不成立 */
+export function codeDigestOf(secret: string, client: string, email: string, code: string): string {
     return hmacHex(secret, "code|" + email + "|" + code);
 }
 
-/* 登录凭证签名: 覆盖邮箱与签发时刻, 客户端按同一口径复核 */
-export function loginSignOf(secret: string, email: string, issuedAt: number): string {
-    return hmacHex(secret, "login|" + email + "|" + String(issuedAt));
+/* 登录凭证签名: 覆盖端, 邮箱与签发时刻, 客户端按同一口径复核 */
+export function loginSignOf(secret: string, client: string, email: string, issuedAt: number): string {
+    return hmacHex(secret, "login|" + client + "|" + email + "|" + String(issuedAt));
 }
 
-/* 登录状态秘钥: 覆盖邮箱, 签发时刻与一串随机盐, 每个邮箱同时只有一条有效秘钥 */
-export function sessionKeyOf(secret: string, email: string, issuedAt: number, salt: string): string {
-    return hmacHex(secret, "session|" + email + "|" + String(issuedAt) + "|" + salt);
+/* 登录状态秘钥: 覆盖端, 邮箱, 签发时刻与一串随机盐, 每个邮箱每端同时只有一条有效秘钥 */
+export function sessionKeyOf(secret: string, client: string, email: string, issuedAt: number, salt: string): string {
+    return hmacHex(secret, "session|" + client + "|" + email + "|" + String(issuedAt) + "|" + salt);
 }
 
-/* 听歌上报签名: 覆盖邮箱, 秒数, 日期与累加后的总秒数, 客户端按同一口径复核 */
-export function listenSignOf(secret: string, email: string, seconds: number,
+/* 听歌上报签名: 覆盖端, 邮箱, 秒数, 日期与累加后的总秒数, 客户端按同一口径复核 */
+export function listenSignOf(secret: string, client: string, email: string, seconds: number,
                              day: string, totalSeconds: number): string {
-    return hmacHex(secret, "listen|" + email + "|" + String(seconds)
+    return hmacHex(secret, "listen|" + client + "|" + email + "|" + String(seconds)
                    + "|" + day + "|" + String(totalSeconds));
 }
 

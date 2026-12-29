@@ -11,6 +11,7 @@ import { dirname } from "node:path";
 /* 一条待校验的验证码: 只存摘要, 不存明文 */
 export interface CodeRecord {
     email: string;
+    client: string;
     codeHash: string;
     expiresAt: number;
     sentAt: number;
@@ -24,6 +25,7 @@ export type VerifyOutcome = "ok" | "no_code" | "expired" | "attempts_exceeded" |
 export interface SessionRecord {
     key: string;
     email: string;
+    client: string;
     issuedAt: number;
     expiresAt: number;
     revokedAt: number;
@@ -87,6 +89,18 @@ export class ApiStore {
             ");",
             "CREATE INDEX IF NOT EXISTS listen_events_email ON listen_events(email, day);"
         ].join("\n"));
+        this.migrateClientColumns();
+    }
+
+    /* 已部署数据库补列: 旧数据一律归入桌面端, 保持既有签名与累计口径不变 */
+    private migrateClientColumns(): void {
+        const tables = ["codes", "sessions", "listen_events"];
+        for (const table of tables) {
+            const columns = this.db.prepare("PRAGMA table_info(" + table + ")").all() as { name: string }[];
+            if (columns.some((one) => one.name === "client") === false) {
+                this.db.exec("ALTER TABLE " + table + " ADD COLUMN client TEXT NOT NULL DEFAULT 'quick_app'");
+            }
+        }
     }
 
     /* 上一次发送到现在的间隔(毫秒): 没有记录时返回一个足够大的值 */
@@ -110,14 +124,15 @@ export class ApiStore {
     saveCode(record: CodeRecord): void {
         const tx = this.db.transaction((one: CodeRecord) => {
             this.db.prepare([
-                "INSERT INTO codes (email, code_hash, expires_at, sent_at, attempts)",
-                "VALUES (?, ?, ?, ?, 0)",
+                "INSERT INTO codes (email, client, code_hash, expires_at, sent_at, attempts)",
+                "VALUES (?, ?, ?, ?, ?, 0)",
                 "ON CONFLICT(email) DO UPDATE SET",
                 "  code_hash = excluded.code_hash,",
+                "  client = excluded.client,",
                 "  expires_at = excluded.expires_at,",
                 "  sent_at = excluded.sent_at,",
                 "  attempts = 0"
-            ].join("\n")).run(one.email, one.codeHash, one.expiresAt, one.sentAt);
+            ].join("\n")).run(one.email, one.client, one.codeHash, one.expiresAt, one.sentAt);
             this.db.prepare("INSERT INTO send_log (email, at) VALUES (?, ?)")
                    .run(one.email, one.sentAt);
         });
@@ -167,16 +182,16 @@ export class ApiStore {
         return (row === undefined ? 0 : row.logins);
     }
 
-    /* 记入一条听歌流水: 秒数与日期一起存, 每日上限按日期汇总 */
-    addListenSeconds(email: string, seconds: number, day: string, at: number): void {
-        this.db.prepare("INSERT INTO listen_events (email, seconds, day, at) VALUES (?, ?, ?, ?)")
-            .run(email, seconds, day, at);
+    /* 记入一条听歌流水: 秒数与日期一起存, 每日上限按端与日期汇总 */
+    addListenSeconds(email: string, client: string, seconds: number, day: string, at: number): void {
+        this.db.prepare("INSERT INTO listen_events (email, client, seconds, day, at) VALUES (?, ?, ?, ?, ?)")
+            .run(email, client, seconds, day, at);
     }
 
-    /* 某邮箱某一天已累计的秒数: 用于每日上限判定 */
-    listenSecondsOn(email: string, day: string): number {
-        const row = this.db.prepare("SELECT COALESCE(SUM(seconds), 0) AS total FROM listen_events WHERE email = ? AND day = ?")
-                          .get(email, day) as { total: number };
+    /* 某邮箱某端某一天已累计的秒数: 用于该端每日上限判定 */
+    listenSecondsOn(email: string, client: string, day: string): number {
+        const row = this.db.prepare("SELECT COALESCE(SUM(seconds), 0) AS total FROM listen_events WHERE email = ? AND client = ? AND day = ?")
+                          .get(email, client, day) as { total: number };
         return row.total;
     }
 
@@ -187,22 +202,22 @@ export class ApiStore {
         return row.total;
     }
 
-    /* 某邮箱某一天的最后一条流水时刻: 供上报间隔判定, 没有流水时返回 0 */
-    lastListenAt(email: string, day: string): number {
-        const row = this.db.prepare("SELECT at FROM listen_events WHERE email = ? AND day = ? ORDER BY at DESC LIMIT 1")
-                          .get(email, day) as { at: number } | undefined;
+    /* 某邮箱某端某一天的最后一条流水时刻: 供上报间隔判定, 没有流水时返回 0 */
+    lastListenAt(email: string, client: string, day: string): number {
+        const row = this.db.prepare("SELECT at FROM listen_events WHERE email = ? AND client = ? AND day = ? ORDER BY at DESC LIMIT 1")
+                          .get(email, client, day) as { at: number } | undefined;
         return (row === undefined ? 0 : row.at);
     }
 
-    /* 签发一条登录状态秘钥: 同一时刻每个邮箱只保留一条有效秘钥, 旧的先作废 */
+    /* 签发一条登录状态秘钥: 同一邮箱同一端只保留一条有效秘钥, 同端旧的先作废 */
     issueSession(record: SessionRecord): void {
         const tx = this.db.transaction((one: SessionRecord) => {
-            this.db.prepare("UPDATE sessions SET revoked_at = ? WHERE email = ? AND revoked_at = 0")
-                .run(one.issuedAt, one.email);
+            this.db.prepare("UPDATE sessions SET revoked_at = ? WHERE email = ? AND client = ? AND revoked_at = 0")
+                .run(one.issuedAt, one.email, one.client);
             this.db.prepare([
-                "INSERT INTO sessions (key, email, issued_at, expires_at, revoked_at)",
-                "VALUES (?, ?, ?, ?, 0)"
-            ].join("\n")).run(one.key, one.email, one.issuedAt, one.expiresAt);
+                "INSERT INTO sessions (key, email, client, issued_at, expires_at, revoked_at)",
+                "VALUES (?, ?, ?, ?, ?, 0)"
+            ].join("\n")).run(one.key, one.email, one.client, one.issuedAt, one.expiresAt);
         });
         tx(record);
     }
@@ -210,14 +225,12 @@ export class ApiStore {
     /* 按秘钥取一条登录状态记录: 不存在时返回 null */
     sessionOf(key: string): SessionRecord | null {
         const row = this.db.prepare([
-            "SELECT key, email, issued_at AS issuedAt, expires_at AS expiresAt,",
+            "SELECT key, email, client, issued_at AS issuedAt, expires_at AS expiresAt,",
             "       revoked_at AS revokedAt",
             "FROM sessions WHERE key = ?"
         ].join("\n")).get(key) as SessionRecord | undefined;
         return (row === undefined ? null : row);
     }
-
-    /* 按邮箱取当前有效的登录状态记录: 没有时返回 null; 签发前先作废旧秘钥, 因此调用方不多 */
 
     /* 作废一条登录状态秘钥: 已作废或不存在时按成功处理 */
     revokeSession(key: string, at: number): boolean {

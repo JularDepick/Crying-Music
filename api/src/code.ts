@@ -30,6 +30,20 @@ const EMAIL_MAX_LENGTH = 254;
 const CODE_PATTERN = /^[0-9]{6}$/;
 /* 登录状态秘钥的十六进制长度 */
 const SESSION_KEY_HEX_LENGTH = 64;
+/* 客户端标识: 桌面端与网页端各自独立, 与客户端内置密钥一一对应 */
+export type ClientId = "quick_app" | "site";
+
+/* 按请求头里的客户端密钥判定来源: 不匹配时返回 null */
+export function clientOf(req: IncomingMessage, config: ApiConfig): ClientId | null {
+    const given = headerOf(req, "x-client-secret");
+    if (sameHex(given, config.clientSecret)) {
+        return "quick_app";
+    }
+    if (sameHex(given, config.siteClientSecret)) {
+        return "site";
+    }
+    return null;
+}
 
 /* 规整邮箱: 去掉首尾空白并统一小写, 大小写不同视为同一邮箱 */
 function normalizeEmail(raw: string): string {
@@ -49,6 +63,7 @@ export class CodeRoutes {
 
     /* 发送验证码: 冷却与每日上限都在写库前判掉 */
     async send(req: IncomingMessage, res: ServerResponse): Promise<void> {
+        const client = clientOf(req, this.config);
         let payload: unknown = null;
         try {
             payload = await readJsonBody(req, this.config.bodyLimitBytes);
@@ -82,7 +97,8 @@ export class CodeRoutes {
         const expiresAt = now + this.config.codeTtlSeconds * 1000;
         this.store.saveCode({
             email: email,
-            codeHash: codeDigestOf(this.config.clientSecret, email, code),
+            client: (client === "site" ? "site" : "quick_app"),
+            codeHash: codeDigestOf(this.config.clientSecret, "quick_app", email, code),
             expiresAt: expiresAt,
             sentAt: now,
             attempts: 0
@@ -109,6 +125,7 @@ export class CodeRoutes {
 
     /* 校验验证码: 成功后签发带签名的登录凭证, 并把这次登录记进流水 */
     async verify(req: IncomingMessage, res: ServerResponse): Promise<void> {
+        const client = clientOf(req, this.config);
         let payload: unknown = null;
         try {
             payload = await readJsonBody(req, this.config.bodyLimitBytes);
@@ -132,6 +149,14 @@ export class CodeRoutes {
             replyError(res, 400, "no_code", "验证码不存在或已失效, 请重新获取");
             return;
         }
+        if (client === null) {
+            replyError(res, 401, "unauthorized", "客户端密钥无效");
+            return;
+        }
+        if (record.client === "site" && client !== "site") {
+            replyError(res, 400, "no_code", "验证码不存在或已失效, 请重新获取");
+            return;
+        }
         if (record.expiresAt <= now) {
             this.store.dropCode(email);
             replyError(res, 400, "expired", "验证码已过期, 请重新获取");
@@ -142,7 +167,7 @@ export class CodeRoutes {
             replyError(res, 400, "attempts_exceeded", "验证码错误次数过多, 请重新获取");
             return;
         }
-        const expected = codeDigestOf(this.config.clientSecret, email, code);
+        const expected = codeDigestOf(this.config.clientSecret, record.client, email, code);
         if (sameHex(expected, record.codeHash) === false) {
             this.store.bumpAttempts(email);
             const left = Math.max(0, this.config.verifyMaxAttempts - record.attempts - 1);
@@ -155,15 +180,16 @@ export class CodeRoutes {
         this.store.dropCode(email);
         const ip = clientIpOf(req);
         this.store.recordLogin(email, now, ip);
-        const sign = loginSignOf(this.config.clientSecret, email, now);
+        const sign = loginSignOf(this.config.clientSecret, client, email, now);
         /* 登录状态秘钥: 同一个客户端密钥签出, 之后涉及用户的操作都要凭它;
-         * 每次登录换一个新秘钥, 同一邮箱的旧秘钥同时作废 */
-        const sessionKey = sessionKeyOf(this.config.clientSecret, email, now,
+         * 每次登录换一个新秘钥, 同一邮箱同一端的旧秘钥同时作废, 另一端不受影响 */
+        const sessionKey = sessionKeyOf(this.config.clientSecret, client, email, now,
                                         saltOf(SESSION_KEY_HEX_LENGTH));
         const sessionExpiresAt = now + this.config.sessionKeepDays * 86400000;
         this.store.issueSession({
             key: sessionKey,
             email: email,
+            client: (client === "site" ? "site" : "quick_app"),
             issuedAt: now,
             expiresAt: sessionExpiresAt,
             revokedAt: 0
@@ -172,6 +198,7 @@ export class CodeRoutes {
         replyJson(res, 200, {
             ok: true,
             email: email,
+            client: client,
             issuedAt: now,
             sign: sign,
             sessionKey: sessionKey,
@@ -179,10 +206,4 @@ export class CodeRoutes {
             message: "登录成功"
         });
     }
-}
-
-/* 鉴权: 客户端内置密钥放在请求头里, 常量时间比较 */
-export function authorized(req: IncomingMessage, secret: string): boolean {
-    const given = headerOf(req, "x-client-secret");
-    return sameHex(given, secret);
 }

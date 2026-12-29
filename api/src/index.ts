@@ -9,9 +9,9 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { loadConfig } from "./config.ts";
 import { ApiStore } from "./db.ts";
 import { MailService } from "./mailer.ts";
-import { CodeRoutes, authorized } from "./code.ts";
+import { CodeRoutes, clientOf } from "./code.ts";
 import { UserRoutes } from "./user.ts";
-import { replyError, replyJson, sessionKeyOfHeader, stampOf } from "./http.ts";
+import { replyError, replyJson, replyPreflight, sessionKeyOfHeader, stampOf } from "./http.ts";
 
 const API_PREFIX = "/api/";
 
@@ -43,6 +43,10 @@ async function main(): Promise<void> {
     async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
         const url = new URL(req.url ?? "/", "http://" + (req.headers.host ?? "localhost"));
         const path = url.pathname;
+        if (req.method === "OPTIONS") {
+            replyPreflight(res);
+            return;
+        }
         if (path === API_PREFIX + "health") {
             replyJson(res, 200, { ok: true, service: "crying-music-code", time: Date.now() });
             return;
@@ -62,7 +66,7 @@ async function main(): Promise<void> {
             replyError(res, 405, "bad_request", "只接受 POST");
             return;
         }
-        if (authorized(req, config.clientSecret) === false) {
+        if (clientOf(req, config) === null) {
             console.warn("[服务] 拒绝未授权的请求: " + path + ", 来源 " + (req.socket.remoteAddress ?? ""));
             replyError(res, 401, "unauthorized", "客户端密钥无效");
             return;
@@ -96,7 +100,7 @@ async function main(): Promise<void> {
             replyError(res, 405, "bad_request", "只接受 POST");
             return;
         }
-        if (authorized(req, config.clientSecret) === false) {
+        if (clientOf(req, config) === null) {
             console.warn("[服务] 拒绝未授权的用户请求: " + path + ", 来源 "
                          + (req.socket.remoteAddress ?? ""));
             replyError(res, 401, "unauthorized", "客户端密钥无效");
