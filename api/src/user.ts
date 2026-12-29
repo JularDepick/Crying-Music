@@ -156,7 +156,7 @@ export class UserRoutes {
                 return;
             }
             const day = dayOf(now);
-            const lastAt = this.store.lastListenAt(one.email, day);
+            const lastAt = this.store.lastListenAt(one.email, one.client, day);
             const cooldownMs = this.config.listenCooldownSeconds * 1000;
             if (lastAt > 0 && now - lastAt < cooldownMs) {
                 const wait = Math.ceil((cooldownMs - (now - lastAt)) / 1000);
@@ -164,9 +164,11 @@ export class UserRoutes {
                            "上报过于频繁, 请 " + String(wait) + " 秒后再试", { retryAfter: wait });
                 return;
             }
-            const before = this.store.listenSecondsOn(one.email, day);
-            /* 当天已满时直接回当前累计值, 不落流水, 让客户端不必再报 */
-            if (before >= this.config.listenDailyMaxSeconds) {
+            const dailyMax = (one.client === "site"
+                             ? this.config.listenDailyMaxSiteSeconds:this.config.listenDailyMaxSeconds);
+            const before = this.store.listenSecondsOn(one.email, one.client, day);
+            /* 该端当天已满时直接回当前累计值, 不落流水, 让客户端不必再报 */
+            if (before >= dailyMax) {
                 const total = this.store.listenSecondsTotal(one.email);
                 replyJson(res, 200, {
                     ok: true,
@@ -181,9 +183,9 @@ export class UserRoutes {
                 return;
             }
             /* 截到当天剩余额度内: 一天的最后一笔允许不足一个完整上报周期 */
-            const room = this.config.listenDailyMaxSeconds - before;
+            const room = dailyMax - before;
             const accepted = Math.min(seconds, room);
-            this.store.addListenSeconds(one.email, accepted, day, now);
+            this.store.addListenSeconds(one.email, one.client, accepted, day, now);
             const daySeconds = before + accepted;
             const total = this.store.listenSecondsTotal(one.email);
             console.log("[听歌] 上报: " + one.email + ", 本次 " + String(accepted)
@@ -192,11 +194,12 @@ export class UserRoutes {
             replyJson(res, 200, {
                 ok: true,
                 email: one.email,
+                client: one.client,
                 accepted: accepted,
                 daySeconds: daySeconds,
                 totalSeconds: total,
                 level: levelOf(total),
-                dailyReached: (daySeconds >= this.config.listenDailyMaxSeconds),
+                dailyReached: (daySeconds >= dailyMax),
                 message: "已累加听歌时长"
             });
         }).catch((error: unknown) => {
