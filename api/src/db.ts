@@ -46,11 +46,13 @@ export class ApiStore {
     private migrate(): void {
         this.db.exec([
             "CREATE TABLE IF NOT EXISTS codes (",
-            "  email TEXT PRIMARY KEY,",
+            "  email TEXT NOT NULL,",
+            "  client TEXT NOT NULL DEFAULT 'quick_app',",
             "  code_hash TEXT NOT NULL,",
             "  expires_at INTEGER NOT NULL,",
             "  sent_at INTEGER NOT NULL,",
             "  attempts INTEGER NOT NULL DEFAULT 0",
+            "  PRIMARY KEY (email, client)",
             ");",
             "CREATE INDEX IF NOT EXISTS codes_expires ON codes(expires_at);",
             "CREATE TABLE IF NOT EXISTS send_log (",
@@ -75,6 +77,7 @@ export class ApiStore {
             "CREATE TABLE IF NOT EXISTS sessions (",
             "  key TEXT PRIMARY KEY,",
             "  email TEXT NOT NULL,",
+            "  client TEXT NOT NULL DEFAULT 'quick_app',",
             "  issued_at INTEGER NOT NULL,",
             "  expires_at INTEGER NOT NULL,",
             "  revoked_at INTEGER NOT NULL DEFAULT 0",
@@ -83,6 +86,7 @@ export class ApiStore {
             "CREATE TABLE IF NOT EXISTS listen_events (",
             "  id INTEGER PRIMARY KEY AUTOINCREMENT,",
             "  email TEXT NOT NULL,",
+            "  client TEXT NOT NULL DEFAULT 'quick_app',",
             "  seconds INTEGER NOT NULL,",
             "  day TEXT NOT NULL,",
             "  at INTEGER NOT NULL",
@@ -100,6 +104,28 @@ export class ApiStore {
             if (columns.some((one) => one.name === "client") === false) {
                 this.db.exec("ALTER TABLE " + table + " ADD COLUMN client TEXT NOT NULL DEFAULT 'quick_app'");
             }
+        }
+        /* 旧库 codes 主键只有 email: 重建为 email + client 复合主键, 使两端验证码并存 */
+        const codePk = this.db.prepare("PRAGMA table_info(codes)").all() as { name: string; pk: number }[];
+        if (codePk.filter((one) => one.pk > 0).length === 1) {
+            this.db.exec([
+                "BEGIN;",
+                "CREATE TABLE codes_new (",
+                "  email TEXT NOT NULL,",
+                "  client TEXT NOT NULL DEFAULT 'quick_app',",
+                "  code_hash TEXT NOT NULL,",
+                "  expires_at INTEGER NOT NULL,",
+                "  sent_at INTEGER NOT NULL,",
+                "  attempts INTEGER NOT NULL DEFAULT 0,",
+                "  PRIMARY KEY (email, client)",
+                ");",
+                "INSERT INTO codes_new (email, client, code_hash, expires_at, sent_at, attempts)",
+                "SELECT email, client, code_hash, expires_at, sent_at, attempts FROM codes;",
+                "DROP TABLE codes;",
+                "ALTER TABLE codes_new RENAME TO codes;",
+                "CREATE INDEX IF NOT EXISTS codes_expires ON codes(expires_at);",
+                "COMMIT;"
+            ].join("\n"));
         }
     }
 
@@ -120,15 +146,14 @@ export class ApiStore {
         return row.n;
     }
 
-    /* 记录一次发送并写入新的验证码: 同一邮箱只保留最新一条, 旧验证码立即失效 */
+    /* 记录一次发送并写入新的验证码: 同一邮箱同端只保留最新一条, 另一端不受影响 */
     saveCode(record: CodeRecord): void {
         const tx = this.db.transaction((one: CodeRecord) => {
             this.db.prepare([
                 "INSERT INTO codes (email, client, code_hash, expires_at, sent_at, attempts)",
                 "VALUES (?, ?, ?, ?, ?, 0)",
-                "ON CONFLICT(email) DO UPDATE SET",
+                "ON CONFLICT(email, client) DO UPDATE SET",
                 "  code_hash = excluded.code_hash,",
-                "  client = excluded.client,",
                 "  expires_at = excluded.expires_at,",
                 "  sent_at = excluded.sent_at,",
                 "  attempts = 0"
@@ -139,24 +164,25 @@ export class ApiStore {
         tx(record);
     }
 
-    /* 读一条验证码 */
-    codeOf(email: string): CodeRecord | null {
+    /* 读一条验证码: 按邮箱与客户端类型二元组隔离 */
+    codeOf(email: string, client: string): CodeRecord | null {
         const row = this.db.prepare([
-            "SELECT email, code_hash AS codeHash, expires_at AS expiresAt,",
+            "SELECT email, client, code_hash AS codeHash, expires_at AS expiresAt,",
             "       sent_at AS sentAt, attempts",
-            "FROM codes WHERE email = ?"
-        ].join("\n")).get(email) as CodeRecord | undefined;
+            "FROM codes WHERE email = ? AND client = ?"
+        ].join("\n")).get(email, client) as CodeRecord | undefined;
         return (row === undefined ? null : row);
     }
 
     /* 失败次数加一 */
-    bumpAttempts(email: string): void {
-        this.db.prepare("UPDATE codes SET attempts = attempts + 1 WHERE email = ?").run(email);
+    bumpAttempts(email: string, client: string): void {
+        this.db.prepare("UPDATE codes SET attempts = attempts + 1 WHERE email = ? AND client = ?")
+            .run(email, client);
     }
 
     /* 删除一条验证码: 校验成功, 过期或次数用尽都走这里 */
-    dropCode(email: string): void {
-        this.db.prepare("DELETE FROM codes WHERE email = ?").run(email);
+    dropCode(email: string, client: string): void {
+        this.db.prepare("DELETE FROM codes WHERE email = ? AND client = ?").run(email, client);
     }
 
     /* 登录成功: 记邮箱首末次出现与登录流水 */
@@ -200,6 +226,26 @@ export class ApiStore {
         const row = this.db.prepare("SELECT COALESCE(SUM(seconds), 0) AS total FROM listen_events WHERE email = ?")
                           .get(email) as { total: number };
         return row.total;
+    }
+
+    /* 全端听歌明细: 顺序固定为先桌面端后网页端, 无流水时数值为零 */
+    listenClientsOf(email: string, day: string,
+                    quickAppDailyMax: number, siteDailyMax: number): { client: string; totalSeconds: number; daySeconds: number }[] {
+        const rows = this.db.prepare([
+            "SELECT client, COALESCE(SUM(seconds), 0) AS totalSeconds,",
+            "       COALESCE(SUM(CASE WHEN day = ? THEN seconds ELSE 0 END), 0) AS daySeconds",
+            "FROM listen_events WHERE email = ? GROUP BY client"
+        ].join("\n")).all(day, email) as { client: string; totalSeconds: number; daySeconds: number }[];
+        const byClient = new Map<string, { totalSeconds: number; daySeconds: number }>();
+        for (const one of rows) {
+            byClient.set(one.client, { totalSeconds: one.totalSeconds, daySeconds: one.daySeconds });
+        }
+        return [
+            { client: "quick_app", totalSeconds: (byClient.get("quick_app")?.totalSeconds ?? 0),
+              daySeconds: Math.min(quickAppDailyMax, (byClient.get("quick_app")?.daySeconds ?? 0)) },
+            { client: "site", totalSeconds: (byClient.get("site")?.totalSeconds ?? 0),
+              daySeconds: Math.min(siteDailyMax, (byClient.get("site")?.daySeconds ?? 0)) }
+        ];
     }
 
     /* 某邮箱某端某一天的最后一条流水时刻: 供上报间隔判定, 没有流水时返回 0 */

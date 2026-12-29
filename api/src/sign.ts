@@ -17,7 +17,10 @@ export function sha256Hex(message: string): string {
 
 /* 验证码摘要: 把邮箱与端一并拌进去, 同一个验证码换个邮箱或端就不成立 */
 export function codeDigestOf(secret: string, client: string, email: string, code: string): string {
-    return hmacHex(secret, "code|" + email + "|" + code);
+    const message = (client === "site"
+        ? "code|site|" + email + "|" + code
+        : "code|" + email + "|" + code);
+    return hmacHex(secret, message);
 }
 
 /* 登录凭证签名: 覆盖端, 邮箱与签发时刻, 客户端按同一口径复核 */
