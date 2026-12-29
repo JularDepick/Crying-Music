@@ -83,13 +83,13 @@ const compactFoot: CSSProperties = { gap: "6px" };
         :aria-label="userLabel"
         @click="openProfile"
       >
-        <img v-if="userState.value.loggedIn" :class="styles.userAvatar" :src="user.avatarSource(100)" alt="" />
+        <img v-if="userState.loggedIn" :class="styles.userAvatar" :src="user.avatarSource(100)" alt="" />
         <span v-else :class="styles.userPlaceholder">未登录</span>
         <span v-if="spread" :class="styles.userInfo">
           <span :class="styles.userEmail">{{ userLabel }}</span>
           <span :class="styles.userLevel">
             <Icon :name="levelName" :size="28" color="var(--vip-red)" />
-            <span>Lv.{{ levelOf(userState.value.listen.totalSeconds) }}</span>
+            <span>Lv.{{ levelOf(userState.listen.totalSeconds) }}</span>
           </span>
         </span>
       </button>

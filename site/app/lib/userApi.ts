@@ -1,5 +1,5 @@
 /* 用户接口请求: 统一附加客户端密钥与可选登录状态秘钥, 分交互与后台两条通道 */
-import { userApiUrl, userApi } from "./userApi";
+import { userApiUrl, apiConfig } from "./userApiConfig";
 
 export type ApiResult = {
   sent: boolean;
@@ -48,7 +48,7 @@ export async function requestUserApi(
     }
   }, REPLY_TIMEOUT_MS);
   try {
-    const headers: Record<string, string> = { "X-Client-Secret": userApi.clientSecret };
+    const headers: Record<string, string> = { "X-Client-Secret": apiConfig.clientSecret };
     if (sessionKey !== "") {
       headers["X-Session-Key"] = sessionKey;
     }

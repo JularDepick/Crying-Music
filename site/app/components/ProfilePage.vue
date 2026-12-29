@@ -1,3 +1,4 @@
+<script setup lang="ts">
 /* 用户页: 一段式邮箱验证码登录与已登录身份信息, 与桌面端同口径 */
 import { computed, onMounted, ref, watch } from "vue";
 import { useUser } from "@/composables/useUser";

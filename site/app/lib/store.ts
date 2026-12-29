@@ -8,7 +8,7 @@ import { online, isOnlineKey, singersText } from "./online";
 import { readJson, writeJson, STORAGE_KEYS } from "./storage";
 import { idbGet, idbSet, idbDelete } from "./idb";
 import { initAudio, loadAudio, playAudio, pauseAudio, stopAudio, seekAudio, setAudioVolume, audioPositionMs, audioHasSource } from "./audio";
-import { userService } from "./user";
+import { userServiceSingleton } from "./user";
 import type {
   Entry,
   LoadingState,
@@ -177,7 +177,7 @@ export function defaultState(): AppState {
     toast: null,
     homeSort: 1,
     settingsTab: "lyrics",
-    onlineRev: 0
+    onlineRev: 0,
     userRev: 0
   };
 }
@@ -332,7 +332,7 @@ export class AppStore {
         void this.restorePlayback();
       }
     });
-    userService.subscribe(() => {
+    userServiceSingleton.subscribe(() => {
       this.patch({ userRev: this.state.userRev + 1 });
       this.syncListenReport();
     });
@@ -544,7 +544,7 @@ export class AppStore {
 
   /* 听歌上报: 已登录且播放中时每 10 秒报一段, 与桌面端节拍一致 */
   private syncListenReport(): void {
-    if (typeof window === "undefined" || !this.state.playing || !userService.state.loggedIn) {
+    if (typeof window === "undefined" || !this.state.playing || !userServiceSingleton.state.loggedIn) {
       this.stopListenReport();
       return;
     }
@@ -552,11 +552,11 @@ export class AppStore {
       return;
     }
     this.listenTimer = window.setInterval(() => {
-      if (!this.state.playing || !userService.state.loggedIn) {
+      if (!this.state.playing || !userServiceSingleton.state.loggedIn) {
         this.stopListenReport();
         return;
       }
-      void userService.reportListenSeconds(10);
+      void userServiceSingleton.reportListenSeconds(10);
     }, 10000);
   }
 

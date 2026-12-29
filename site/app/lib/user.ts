@@ -254,7 +254,7 @@ export class UserService {
       hintError: false
     });
     const result = await requestUserApi("POST", "code/send", { email }, "", "interactive");
-    if (this.state.ui.phase !== 1) {
+    if (this.state.ui.phase !== 1 as number) {
       return false;
     }
     this.setUi({ phase: 0, nowMs: Date.now() });
@@ -293,7 +293,7 @@ export class UserService {
     }
     this.setUi({ phase: 2, hint: "", hintError: false });
     const result = await requestUserApi("POST", "code/verify", { email, code }, "", "interactive");
-    if (this.state.ui.phase !== 2) {
+    if (this.state.ui.phase !== 2 as number) {
       return false;
     }
     this.setUi({ phase: 0, nowMs: Date.now() });
@@ -408,7 +408,7 @@ export class UserService {
   /* QQ 头像: 仅纯数字 QQ 邮箱取两档, 网页端用 Cache Storage 缓存, 退出不删 */
   async requestAvatars(force: boolean): Promise<void> {
     const qq = this.state.qqNumber;
-    if (qq === "" || !this.state.loggedIn || typeof caches === "undefined") {
+    if (qq === "" || !this.state.loggedIn || typeof globalThis.caches === "undefined") {
       if (qq === "") {
         this.setUi({ avatarSmall: "", avatarLarge: "" });
       }
@@ -421,7 +421,7 @@ export class UserService {
     for (const item of specs) {
       const cacheKey = "https://cm.local/avatars/" + qq + "_" + String(item.spec) + ".jpg";
       try {
-        const cache = await caches.open(AVATAR_CACHE);
+        const cache = await globalThis.caches.open(AVATAR_CACHE);
         let hit = force ? undefined : await cache.match(cacheKey);
         if (hit === undefined) {
           const response = await fetch(avatarUrlOf(qq, item.spec), { credentials: "omit", cache: "no-store" });
@@ -457,3 +457,5 @@ export class UserService {
     return levelOf(totalSeconds);
   }
 }
+
+export const userServiceSingleton = new UserService();

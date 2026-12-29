@@ -1,5 +1,5 @@
 /* 登录凭证签名复核: 与服务端 loginSignOf 同口径, 浏览器在安全上下文下计算 */
-import { userApi } from "./userApi";
+import { apiConfig } from "./userApiConfig";
 
 export async function verifyLoginSign(
   email: string,
@@ -15,7 +15,7 @@ export async function verifyLoginSign(
   try {
     const key = await crypto.subtle.importKey(
       "raw",
-      new TextEncoder().encode(userApi.clientSecret),
+      new TextEncoder().encode(apiConfig.clientSecret),
       { name: "HMAC", hash: "SHA-256" },
       false,
       ["sign"]
