@@ -1,0 +1,151 @@
+/* 用户页: 一段式表单与已登录身份信息 */
+
+.page {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  padding: 20px 40px;
+  overflow-y: auto;
+  color: var(--text-color);
+}
+
+.header {
+  font-size: 32px;
+  font-weight: 700;
+  margin-bottom: 10px;
+}
+
+.form {
+  width: 440px;
+  margin-top: 30px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.label {
+  font-size: 13px;
+  color: var(--text-color);
+}
+
+.row {
+  display: flex;
+  gap: 10px;
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--hover-dark-color);
+  color: var(--text-color);
+  font-size: 13px;
+}
+
+.input:focus {
+  outline: none;
+  border-color: var(--chose-cyan-color);
+}
+
+.input::placeholder {
+  color: var(--forbd-dark-color);
+}
+
+.action {
+  flex: none;
+  width: 100px;
+  height: 36px;
+  border: none;
+  border-radius: 8px;
+  background: var(--hover-dark-color);
+  color: var(--text-color);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.action:hover:not(:disabled) {
+  background: var(--chose-dark-color);
+}
+
+.primary {
+  background: var(--chose-cyan-color);
+  color: #fff;
+}
+
+.primary:hover:not(:disabled) {
+  background: var(--chose-cyan-color);
+  opacity: 0.9;
+}
+
+.action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.hint {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.account {
+  margin-top: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.identity {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.avatar {
+  width: 120px;
+  height: 120px;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid var(--sub-grey);
+  object-fit: cover;
+}
+
+.meta {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.email {
+  font-size: 18px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.levelRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.levelText {
+  font-size: 13px;
+  color: var(--btn-icon-color);
+}
+
+.divider {
+  height: 2px;
+  border-radius: 1px;
+  background: var(--sub-grey);
+}

@@ -244,6 +244,7 @@ const shellStyle = computed(() => {
       <ResultPage v-else-if="page === 'result'" />
       <SettingsPage v-else-if="page === 'settings'" />
       <ThemePage v-else-if="page === 'theme'" />
+      <ProfilePage v-else-if="page === 'profile'" />
       <HomePage v-else />
       <div v-if="panelOpen" :class="styles.panelHost" data-panel-host>
         <PlaylistPanel variant="main" />

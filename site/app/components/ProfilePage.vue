@@ -1,0 +1,124 @@
+/* 用户页: 一段式邮箱验证码登录与已登录身份信息, 与桌面端同口径 */
+import { computed, onMounted, ref, watch } from "vue";
+import { useUser } from "@/composables/useUser";
+import { levelIconOf, levelOf, listenStamp } from "@/lib/userSign";
+import styles from "./profile.module.css";
+
+const { service: user, state } = useUser();
+const email = ref(state.value.account.email);
+const code = ref("");
+
+const sendLabel = computed(() => {
+  const one = state.value;
+  if (one.ui.phase === 1) {
+    return "正在发送";
+  }
+  if (!one.ui.codeSent) {
+    return "发送验证码";
+  }
+  if (one.resendLeftSeconds > 0) {
+    return "重发 " + String(one.resendLeftSeconds) + "s";
+  }
+  return "重新发送";
+});
+
+const codeVisible = computed(() => {
+  const one = state.value;
+  return one.ui.codeSent && one.ui.codeSentTo !== "" && one.ui.codeSentTo === email.value.trim().toLowerCase();
+});
+
+const iconName = computed(() => levelIconOf(levelOf(state.value.listen.totalSeconds)));
+
+const submitEmail = () => {
+  void user.sendCode(email.value);
+};
+const submitCode = () => {
+  void user.verifyCode(email.value, code.value);
+};
+
+watch(codeVisible, (visible) => {
+  if (visible) {
+    window.requestAnimationFrame(() => {
+      const input = document.getElementById("cm-code-input");
+      input?.focus();
+    });
+  }
+});
+
+onMounted(() => {
+  void user.refresh();
+});
+</script>
+
+<template>
+  <div :class="styles.page">
+    <div :class="styles.header">用户</div>
+
+    <div v-if="!state.loggedIn" :class="styles.form">
+      <label :class="styles.label" for="cm-email-input">邮箱</label>
+      <div :class="styles.row">
+        <input
+          id="cm-email-input"
+          v-model="email"
+          :class="styles.input"
+          placeholder="QQ 邮箱"
+          aria-label="邮箱"
+          @keydown.enter.prevent="submitEmail"
+        />
+        <button
+          type="button"
+          :class="styles.action"
+          :disabled="state.ui.phase !== 0 || state.resendLeftSeconds > 0"
+          @click="submitEmail"
+        >
+          {{ sendLabel }}
+        </button>
+      </div>
+
+      <div v-if="codeVisible" :class="styles.block">
+        <label :class="styles.label" for="cm-code-input">验证码</label>
+        <div :class="styles.row">
+          <input
+            id="cm-code-input"
+            v-model="code"
+            :class="styles.input"
+            maxlength="6"
+            inputmode="numeric"
+            placeholder="六位数字"
+            aria-label="验证码"
+            @keydown.enter.prevent="submitCode"
+          />
+          <button
+            type="button"
+            :class="[styles.action, styles.primary]"
+            :disabled="state.ui.phase !== 0"
+            @click="submitCode"
+          >
+            {{ state.ui.phase === 2 ? "登录中" : "登录" }}
+          </button>
+        </div>
+      </div>
+
+      <div v-if="state.ui.hint !== ''" :class="styles.hint" :style="{ color: state.ui.hintError ? 'var(--warn-red)' : 'var(--chose-cyan-color)' }">
+        {{ state.ui.hint }}
+      </div>
+    </div>
+
+    <div v-else :class="styles.account">
+      <div :class="styles.identity">
+        <img :class="styles.avatar" :src="user.avatarSource(640)" alt="头像" />
+        <div :class="styles.meta">
+          <div :class="styles.email">{{ state.account.email }}</div>
+          <div :class="styles.levelRow">
+            <Icon :name="iconName" :size="28" color="var(--vip-red)" />
+            <span :class="styles.levelText">
+              Lv.{{ levelOf(state.listen.totalSeconds) }} · 听歌 {{ listenStamp(state.listen.totalSeconds) }}
+            </span>
+          </div>
+        </div>
+      </div>
+      <div :class="styles.divider" />
+      <ConfirmButton label="退出登录" confirm-label="确认退出" :width="100" @confirm="user.logout()" />
+    </div>
+  </div>
+</template>

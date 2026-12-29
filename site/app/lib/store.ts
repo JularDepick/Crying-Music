@@ -8,6 +8,7 @@ import { online, isOnlineKey, singersText } from "./online";
 import { readJson, writeJson, STORAGE_KEYS } from "./storage";
 import { idbGet, idbSet, idbDelete } from "./idb";
 import { initAudio, loadAudio, playAudio, pauseAudio, stopAudio, seekAudio, setAudioVolume, audioPositionMs, audioHasSource } from "./audio";
+import { userService } from "./user";
 import type {
   Entry,
   LoadingState,
@@ -55,9 +56,10 @@ export interface AppState {
   homeSort: number;
   settingsTab: SettingsTab;
   onlineRev: number;
+  userRev: number;
 }
 
-const ROUTE_KEYS: RouteId[] = ["home", "likedlist", "recentlist", "settings", "theme"];
+const ROUTE_KEYS: RouteId[] = ["home", "likedlist", "recentlist", "settings", "theme", "profile"];
 
 /* 播放状态快照: 队列与播放顺序来自 IndexedDB, at 用于与断点小记录比新旧 */
 interface PlaybackSnapshot {
@@ -176,6 +178,7 @@ export function defaultState(): AppState {
     homeSort: 1,
     settingsTab: "lyrics",
     onlineRev: 0
+    userRev: 0
   };
 }
 
@@ -234,6 +237,7 @@ export class AppStore {
   private loadingTimer: number | null = null;
   private toastTimer: number | null = null;
   private catalogTimer: number | null = null;
+  private listenTimer: number | null = null;
 
   constructor() {
     this.state = defaultState();
@@ -327,6 +331,10 @@ export class AppStore {
       if (online.loadState === 2 && this.state.currentKey !== "" && this.candidates.length === 0 && !this.restoring) {
         void this.restorePlayback();
       }
+    });
+    userService.subscribe(() => {
+      this.patch({ userRev: this.state.userRev + 1 });
+      this.syncListenReport();
     });
     online.bootstrap();
     this.applyThemeToDocument();
@@ -508,9 +516,11 @@ export class AppStore {
     this.patch({ playing });
     if (playing) {
       this.startProgressPersist();
+      this.syncListenReport();
       return;
     }
     this.stopProgressPersist();
+    this.stopListenReport();
     /* 恢复流程中的暂停不是用户操作, 此时位置尚未回填, 不写盘 */
     if (!this.restoring) {
       this.persistNow();
@@ -530,6 +540,32 @@ export class AppStore {
     }
     window.clearInterval(this.progressTimer);
     this.progressTimer = null;
+  }
+
+  /* 听歌上报: 已登录且播放中时每 10 秒报一段, 与桌面端节拍一致 */
+  private syncListenReport(): void {
+    if (typeof window === "undefined" || !this.state.playing || !userService.state.loggedIn) {
+      this.stopListenReport();
+      return;
+    }
+    if (this.listenTimer !== null) {
+      return;
+    }
+    this.listenTimer = window.setInterval(() => {
+      if (!this.state.playing || !userService.state.loggedIn) {
+        this.stopListenReport();
+        return;
+      }
+      void userService.reportListenSeconds(10);
+    }, 10000);
+  }
+
+  private stopListenReport(): void {
+    if (this.listenTimer === null) {
+      return;
+    }
+    window.clearInterval(this.listenTimer);
+    this.listenTimer = null;
   }
 
   private progressTick(): void {

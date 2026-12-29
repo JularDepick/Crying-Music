@@ -6,6 +6,8 @@ import type { RouteId } from "@/lib/types";
 import { appInfo, authorInfo } from "@/lib/design";
 import { useApp } from "@/composables/useApp";
 import { useNarrow } from "@/composables/useNarrow";
+import { useUser } from "@/composables/useUser";
+import { levelIconOf, levelOf } from "@/lib/userSign";
 import styles from "./shell.module.css";
 
 const NAV: { id: RouteId; icon: string; label: string }[] = [
@@ -19,6 +21,11 @@ const drag = ref<{ x: number; spread: boolean } | null>(null);
 const { state, store } = useApp();
 const narrow = useNarrow();
 const spread = computed(() => state.value.ui.sidebarSpread && !narrow.value);
+const { service: user, state: userState } = useUser();
+const levelName = computed(() => levelIconOf(levelOf(userState.value.listen.totalSeconds)));
+const userLabel = computed(() => userState.value.loggedIn ? userState.value.account.email : "未登录");
+const openProfile = () => store.jump("profile");
+const userActive = computed(() => state.value.page === "profile");
 
 /* 窄屏下不允许展开, 把手也不渲染, 这里再兜一层避免误改状态 */
 const onHandleDown = (event: PointerEvent) => {
@@ -69,6 +76,23 @@ const compactFoot: CSSProperties = { gap: "6px" };
     />
 
     <nav :class="styles.nav">
+      <button
+        type="button"
+        :title="spread ? undefined : userLabel"
+        :class="[styles.userEntry, userActive && styles.navItemActive, !spread && styles.navCollapsed]"
+        :aria-label="userLabel"
+        @click="openProfile"
+      >
+        <img v-if="userState.value.loggedIn" :class="styles.userAvatar" :src="user.avatarSource(100)" alt="" />
+        <span v-else :class="styles.userPlaceholder">未登录</span>
+        <span v-if="spread" :class="styles.userInfo">
+          <span :class="styles.userEmail">{{ userLabel }}</span>
+          <span :class="styles.userLevel">
+            <Icon :name="levelName" :size="28" color="var(--vip-red)" />
+            <span>Lv.{{ levelOf(userState.value.listen.totalSeconds) }}</span>
+          </span>
+        </span>
+      </button>
       <button
         v-for="one in NAV"
         :key="one.id"

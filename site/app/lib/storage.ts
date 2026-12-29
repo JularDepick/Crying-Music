@@ -32,5 +32,7 @@ export const STORAGE_KEYS = {
   playhead: "cm.playhead",
   liked: "cm.liked",
   recent: "cm.recent",
-  play: "cm.play"
+  play: "cm.play",
+  account: "cm.account",
+  listenState: "cm.listenState"
 } as const;

@@ -79,6 +79,72 @@
   width: calc(100% - 14px);
 }
 
+.userEntry {
+  height: 76px;
+  width: calc(100% - 14px);
+  margin-left: 7px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  color: var(--text-color);
+  cursor: pointer;
+  flex: none;
+  text-align: left;
+  transition: background var(--fade-fast) ease;
+}
+
+.userEntry:hover {
+  background: var(--hover-dark-color);
+}
+
+.userAvatar {
+  width: 42px;
+  height: 42px;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid var(--sub-grey);
+  object-fit: cover;
+}
+
+.userPlaceholder {
+  width: 42px;
+  height: 42px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--hover-dark-color);
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  color: var(--btn-icon-color);
+  white-space: nowrap;
+}
+
+.userInfo {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.userEmail {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.userLevel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--btn-icon-color);
+}
+
 .foot {
   height: 25px;
   margin-bottom: 10px;
