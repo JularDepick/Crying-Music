@@ -12,7 +12,7 @@ import { randomInt } from "node:crypto";
 import type { ApiConfig } from "./config.ts";
 import type { ApiStore } from "./db.ts";
 import type { MailService } from "./mailer.ts";
-import { codeDigestOf, loginSignOf, saltOf, sessionKeyOf, sameHex } from "./sign.ts";
+import { codeDigestOf, loginSignOf, siteLoginSignOf, saltOf, sessionKeyOf, sameHex } from "./sign.ts";
 import {
     clientIpOf,
     headerOf,
@@ -180,7 +180,10 @@ export class CodeRoutes {
         this.store.dropCode(email);
         const ip = clientIpOf(req);
         this.store.recordLogin(email, now, ip);
-        const sign = loginSignOf(this.config.clientSecret, client, email, now);
+        /* 桌面端沿用既有签名口径, 网页端签名包含客户端标识 */
+        const sign = (client === "site"
+            ? siteLoginSignOf(this.config.clientSecret, client, email, now)
+            : loginSignOf(this.config.clientSecret, email, now));
         /* 登录状态秘钥: 同一个客户端密钥签出, 之后涉及用户的操作都要凭它;
          * 每次登录换一个新秘钥, 同一邮箱同一端的旧秘钥同时作废, 另一端不受影响 */
         const sessionKey = sessionKeyOf(this.config.clientSecret, client, email, now,

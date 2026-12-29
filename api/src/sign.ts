@@ -21,7 +21,12 @@ export function codeDigestOf(secret: string, client: string, email: string, code
 }
 
 /* 登录凭证签名: 覆盖端, 邮箱与签发时刻, 客户端按同一口径复核 */
-export function loginSignOf(secret: string, client: string, email: string, issuedAt: number): string {
+export function loginSignOf(secret: string, email: string, issuedAt: number): string {
+    return hmacHex(secret, "login|" + email + "|" + String(issuedAt));
+}
+
+/* 网页端登录凭证签名: 覆盖端, 邮箱与签发时刻 */
+export function siteLoginSignOf(secret: string, client: string, email: string, issuedAt: number): string {
     return hmacHex(secret, "login|" + client + "|" + email + "|" + String(issuedAt));
 }
 

@@ -78,7 +78,7 @@ api/
   "sessionExpiresAt": 1762869600000, "message": "登录成功" }
 ```
 
-登录凭证的签名是 `HMAC-SHA256(CLIENT_SECRET, "login|" + 客户端标识 + "|" + 邮箱 + "|" + 签发时刻)`, 客户端标识为 `quick_app` 或 `site`, 客户端用本端内置密钥复核后才落盘, 本地留存天数由客户端决定.
+登录凭证的签名按客户端来源区分: 桌面端沿用 `HMAC-SHA256(CLIENT_SECRET, "login|" + 邮箱 + "|" + 签发时刻)`, 网页端使用 `HMAC-SHA256(SITE_CLIENT_SECRET, "login|site|" + 邮箱 + "|" + 签发时刻)`, 客户端用本端内置密钥复核后才落盘, 本地留存天数由客户端决定.
 登录状态秘钥是 `HMAC-SHA256(CLIENT_SECRET, "session|" + 客户端标识 + "|" + 邮箱 + "|" + 签发时刻 + "|" + 随机盐)`, 盐由服务端在每次校验通过时生成, 有效期 `SESSION_KEEP_DAYS` 天, 每次登录签发新秘钥并只作废同邮箱同端的旧秘钥, 另一端不受影响.
 
 ### 用户资料
