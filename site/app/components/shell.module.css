@@ -351,10 +351,11 @@
     grid-column: 1;
     grid-row: 4;
     width: 100%;
-    min-height: 56px;
+    min-height: 64px;
     height: auto;
     padding: 0 0 env(safe-area-inset-bottom, 0px);
     flex-direction: row;
+    align-items: center;
     border-radius: 0;
     border-top: 1px solid var(--sub-grey);
   }
@@ -363,52 +364,76 @@
     flex: 1;
     flex-direction: row;
     align-items: center;
-    justify-content: space-around;
-    padding: 0 4px;
-    gap: 0;
+    justify-content: space-between;
+    padding: 0 8px;
+    gap: 2px;
     min-width: 0;
   }
 
   .navItem {
     width: auto;
-    height: 48px;
+    height: 60px;
     flex: 1 1 0;
     min-width: 0;
     margin: 0;
-    padding: 0;
+    padding: 4px 0 2px;
+    flex-direction: column;
+    gap: 4px;
     justify-content: center;
+    color: var(--btn-icon-color);
+    font-size: 12px;
   }
 
   .userEntry {
     width: auto;
-    flex: 0 0 54px;
-    height: 48px;
+    flex: 1 1 0;
+    order: 10;
+    height: 60px;
     margin: 0;
-    padding: 0;
+    padding: 4px 0 2px;
+    flex-direction: column;
+    gap: 4px;
     justify-content: center;
+    color: var(--btn-icon-color);
+    font-size: 12px;
   }
 
   .userAvatar,
   .userPlaceholder {
-    width: 36px;
-    height: 36px;
+    width: 24px;
+    height: 24px;
   }
 
   .userPlaceholder {
-    font-size: 9px;
+    font-size: 0;
+    color: inherit;
   }
 
-  .foot {
-    height: auto;
-    margin: 0;
-    padding: 0 8px 0 0;
-    gap: 6px;
+  .userPlaceholder::after {
+    content: "我";
+    font-size: 10px;
   }
 
+  .navItemActive {
+    background: transparent;
+    color: var(--btn-hover-color);
+  }
+
+  .navItem:hover,
+  .userEntry:hover {
+    background: transparent;
+  }
+
+  .tabLabel {
+    font-size: 12px;
+    line-height: 1.2;
+    white-space: nowrap;
+    color: inherit;
+  }
+
+  .foot,
   .footCollapsed {
-    padding-left: 0;
-    justify-content: center;
-    gap: 6px;
+    display: none;
   }
 
   .brand {
@@ -468,7 +493,7 @@
   }
 
   .toast {
-    bottom: 158px;
+    bottom: 132px;
     max-width: 86vw;
   }
 }

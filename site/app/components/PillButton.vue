@@ -15,8 +15,11 @@ const props = defineProps<{
 
 const emit = defineEmits<{ click: [] }>();
 
-/* 行内样式: 固定宽度写在前面, 调用方样式可以覆盖 */
-const boxStyle = computed<CSSProperties>(() => ({ width: props.width, ...(props.style ?? {}) }));
+/* 行内样式: 固定宽度写在前面, 调用方样式可以覆盖; Vue 3 的样式对象不会给数值自动补 px */
+const boxStyle = computed<CSSProperties>(() => ({
+  width: props.width === undefined ? undefined : props.width + "px",
+  ...(props.style ?? {})
+}));
 </script>
 
 <template>

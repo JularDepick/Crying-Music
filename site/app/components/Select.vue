@@ -162,7 +162,7 @@ const pick = (value: T) => {
 </script>
 
 <template>
-  <div ref="wrapRef" :class="styles.selectWrap" :style="{ width }" @focusout="onFocusOut">
+  <div ref="wrapRef" :class="styles.selectWrap" :style="width === undefined ? undefined : { width: width + 'px' }" @focusout="onFocusOut">
     <button
       type="button"
       :class="styles.selectBtn"

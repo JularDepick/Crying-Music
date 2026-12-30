@@ -2,12 +2,34 @@
 /* 用户页: 一段式邮箱验证码登录与已登录身份信息, 与桌面端同口径 */
 import { computed, onMounted, ref, watch } from "vue";
 import { useUser } from "@/composables/useUser";
+import { useApp } from "@/composables/useApp";
+import { useNarrow } from "@/composables/useNarrow";
 import { levelIconOf, levelOf, listenStamp } from "@/lib/userSign";
+import type { RouteId } from "@/lib/types";
 import styles from "./profile.module.css";
 
 const { service: user, state } = useUser();
+const { store } = useApp();
+const mobile = useNarrow(768);
+const mobileGroups: { title: string; entries: { id: RouteId; icon: string; label: string }[] }[] = [
+  {
+    title: "我的音乐",
+    entries: [
+      { id: "likedlist", icon: "leftsidebar/likedlist", label: "我的喜欢" },
+      { id: "recentlist", icon: "leftsidebar/recentlist", label: "最近播放" }
+    ]
+  },
+  {
+    title: "通用",
+    entries: [
+      { id: "settings", icon: "leftsidebar/settings", label: "设置" },
+      { id: "theme", icon: "leftsidebar/theme", label: "主题" }
+    ]
+  }
+];
 const email = ref(state.value.account.email);
 const code = ref("");
+const mobileLoginOpen = ref(false);
 
 const sendLabel = computed(() => {
   const one = state.value;
@@ -77,31 +99,64 @@ watch(codeVisible, (visible) => {
 onMounted(() => {
   void user.refresh();
 });
+
+/* 登录成功后回到我的页概要, 不再停留在登录表单 */
+watch(() => state.value.loggedIn, (yes) => {
+  if (yes) {
+    mobileLoginOpen.value = false;
+  }
+});
 </script>
 
 <template>
   <div :class="styles.page">
-    <div :class="styles.header">用户</div>
+    <div :class="styles.header">
+      <button
+        v-if="mobile && !state.loggedIn && mobileLoginOpen"
+        type="button"
+        :class="styles.headerBack"
+        aria-label="返回"
+        @click="mobileLoginOpen = false"
+      >
+        <Icon name="topnavbar/backward" :size="18" />
+      </button>
+      <span>{{ mobile ? (mobileLoginOpen && !state.loggedIn ? "登录" : "我的") : "用户" }}</span>
+    </div>
 
-    <div v-if="!state.loggedIn" :class="styles.form">
-      <label :class="styles.label" for="cm-email-input">邮箱</label>
-      <div :class="styles.row">
-        <input
-          id="cm-email-input"
-          v-model="email"
-          :class="styles.input"
-          placeholder="QQ 邮箱"
-          aria-label="邮箱"
-          @keydown.enter.prevent="submitEmail"
-        />
-        <button
-          type="button"
-          :class="styles.action"
-          :disabled="state.ui.phase !== 0 || state.resendLeftSeconds > 0"
-          @click="submitEmail"
-        >
-          {{ sendLabel }}
-        </button>
+    <div v-if="mobile && !state.loggedIn && !mobileLoginOpen" :class="styles.guestBlock">
+      <div :class="styles.guestCard">
+        <div :class="styles.guestAvatar">
+          <Icon name="function/user" :size="30" color="var(--btn-icon-color)" />
+        </div>
+        <div :class="styles.guestInfo">
+          <div :class="styles.guestTitle">未登录</div>
+          <div :class="styles.guestHint">登录后同步听歌时长与等级</div>
+        </div>
+      </div>
+      <button type="button" :class="styles.loginBtn" @click="mobileLoginOpen = true">登录 / 注册</button>
+    </div>
+
+    <div v-else-if="!state.loggedIn" :class="styles.form">
+      <div :class="styles.block">
+        <label :class="styles.label" for="cm-email-input">邮箱</label>
+        <div :class="styles.row">
+          <input
+            id="cm-email-input"
+            v-model="email"
+            :class="styles.input"
+            placeholder="QQ 邮箱"
+            aria-label="邮箱"
+            @keydown.enter.prevent="submitEmail"
+          />
+          <button
+            type="button"
+            :class="styles.action"
+            :disabled="state.ui.phase !== 0 || state.resendLeftSeconds > 0"
+            @click="submitEmail"
+          >
+            {{ sendLabel }}
+          </button>
+        </div>
       </div>
 
       <div v-if="codeVisible" :class="styles.block">
@@ -167,6 +222,26 @@ onMounted(() => {
         </table>
         <div v-if="cooldownText !== ''" :class="styles.cooldown">{{ cooldownText }}</div>
       </div>
+      <ConfirmButton v-if="!mobile" label="退出登录" confirm-label="确认退出" :width="100" @confirm="user.logout()" />
+    </div>
+
+    <nav v-if="mobile && (state.loggedIn || !mobileLoginOpen)" :class="styles.mobileMenu" aria-label="我的功能">
+      <section v-for="group in mobileGroups" :key="group.title" :class="styles.menuGroup">
+        <div :class="styles.menuGroupTitle">{{ group.title }}</div>
+        <button
+          v-for="item in group.entries"
+          :key="item.id"
+          type="button"
+          :class="styles.mobileMenuItem"
+          @click="store.jump(item.id)"
+        >
+          <Icon :name="item.icon" :size="24" color="var(--btn-icon-color)" />
+          <span>{{ item.label }}</span>
+          <Icon :class="styles.mobileMenuArrow" name="topnavbar/forward" :size="14" color="var(--forbd-dark-color)" />
+        </button>
+      </section>
+    </nav>
+    <div v-if="mobile && state.loggedIn" :class="styles.mobileLogout">
       <ConfirmButton label="退出登录" confirm-label="确认退出" :width="100" @confirm="user.logout()" />
     </div>
   </div>

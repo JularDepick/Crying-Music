@@ -59,7 +59,7 @@ onUnmounted(stop);
     type="button"
     :disabled="disabled"
     :class="[styles.pill, confirming && styles.confirm]"
-    :style="confirming ? { width, border: '1px solid var(--warn-red)' } : { width }"
+    :style="confirming ? { width: width + 'px', border: '1px solid var(--warn-red)' } : { width: width + 'px' }"
     :aria-label="confirming ? confirmLabel : label"
     @click="click"
   >

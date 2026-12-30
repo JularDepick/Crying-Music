@@ -16,7 +16,7 @@
 }
 
 .form {
-  width: 440px;
+  width: 380px;
   margin-top: 30px;
   display: flex;
   flex-direction: column;
@@ -62,7 +62,7 @@
 
 .action {
   flex: none;
-  width: 100px;
+  width: 110px;
   height: 36px;
   border: none;
   border-radius: 8px;
@@ -187,7 +187,80 @@
   }
 
   .header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     margin-bottom: 6px;
+  }
+
+  .headerBack {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-left: -10px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--text-color);
+    cursor: pointer;
+  }
+
+  .guestBlock {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    width: 100%;
+    max-width: 440px;
+    padding: 16px 0 8px;
+  }
+
+  .guestCard {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .guestAvatar {
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    flex: none;
+    border-radius: 50%;
+    background: var(--hover-dark-color);
+  }
+
+  .guestInfo {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .guestTitle {
+    font-size: 17px;
+    font-weight: 500;
+    color: var(--text-color);
+  }
+
+  .guestHint {
+    font-size: 12px;
+    color: var(--btn-icon-color);
+  }
+
+  .loginBtn {
+    width: 100%;
+    height: 48px;
+    padding: 0;
+    border: none;
+    border-radius: 24px;
+    background: var(--chose-cyan-color);
+    color: #fff;
+    font-size: 15px;
+    font-weight: 500;
+    cursor: pointer;
   }
 
   .form {
@@ -223,5 +296,54 @@
   .clientTable th,
   .clientTable td {
     padding: 6px 4px;
+  }
+
+  .mobileMenu {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    width: 100%;
+    max-width: 440px;
+    margin-top: 20px;
+  }
+
+  .menuGroup {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .menuGroupTitle {
+    padding: 0 4px 6px;
+    font-size: 13px;
+    color: var(--btn-icon-color);
+  }
+
+  .mobileMenuItem {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    height: 56px;
+    padding: 0 4px;
+    border: none;
+    border-bottom: 1px solid var(--sub-grey);
+    border-radius: 0;
+    background: transparent;
+    color: var(--text-color);
+    font-size: 16px;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .mobileMenuItem:active {
+    background: var(--hover-dark-color);
+  }
+
+  .mobileMenuArrow {
+    margin-left: auto;
+  }
+
+  .mobileLogout {
+    margin-top: 20px;
   }
 }

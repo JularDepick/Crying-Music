@@ -10,16 +10,18 @@ import { useUser } from "@/composables/useUser";
 import { levelIconOf, levelOf } from "@/lib/userSign";
 import styles from "./shell.module.css";
 
-const NAV: { id: RouteId; icon: string; label: string }[] = [
-  { id: "home", icon: "leftsidebar/home", label: "首页推荐" },
-  { id: "likedlist", icon: "leftsidebar/likedlist", label: "我的喜欢" },
-  { id: "recentlist", icon: "leftsidebar/recentlist", label: "最近播放" }
+const NAV: { id: RouteId; icon: string; label: string; short: string }[] = [
+  { id: "home", icon: "leftsidebar/home", label: "首页推荐", short: "首页" },
+  { id: "likedlist", icon: "leftsidebar/likedlist", label: "我的喜欢", short: "喜欢" },
+  { id: "recentlist", icon: "leftsidebar/recentlist", label: "最近播放", short: "最近" }
 ];
 
 /* 拖动状态: 起点横坐标与按下时的展开状态, 不参与渲染所以不用响应式 */
 const drag = ref<{ x: number; spread: boolean } | null>(null);
 const { state, store } = useApp();
 const narrow = useNarrow();
+const mobile = useNarrow(768);
+const mobileNav = computed(() => (mobile.value ? NAV.filter((one) => one.id === "home") : NAV));
 const spread = computed(() => state.value.ui.sidebarSpread && !narrow.value);
 const { service: user, state: userState } = useUser();
 const levelName = computed(() => levelIconOf(levelOf(userState.value.listen.totalSeconds)));
@@ -78,9 +80,10 @@ const compactFoot: CSSProperties = { gap: "6px" };
     <nav :class="styles.nav">
       <button
         type="button"
-        :title="spread ? undefined : userLabel"
+        :title="spread ? undefined : (mobile ? '我的' : userLabel)"
         :class="[styles.userEntry, userActive && styles.navItemActive, !spread && styles.navCollapsed]"
-        :aria-label="userLabel"
+        :aria-label="mobile ? '我的' : userLabel"
+        :aria-current="userActive ? 'page' : undefined"
         @click="openProfile"
       >
         <img v-if="userState.loggedIn" :class="styles.userAvatar" :src="user.avatarSource(100)" alt="" />
@@ -92,13 +95,15 @@ const compactFoot: CSSProperties = { gap: "6px" };
             <span>Lv.{{ levelOf(userState.listen.totalSeconds) }}</span>
           </span>
         </span>
+        <span v-if="!spread && mobile" :class="styles.tabLabel">我的</span>
       </button>
       <button
-        v-for="one in NAV"
+        v-for="one in mobileNav"
         :key="one.id"
         type="button"
         :title="spread ? undefined : one.label"
         :class="[styles.navItem, state.page === one.id && styles.navItemActive, !spread && styles.navCollapsed]"
+        :aria-current="state.page === one.id ? 'page' : undefined"
         @click="store.jump(one.id)"
       >
         <Icon
@@ -107,6 +112,7 @@ const compactFoot: CSSProperties = { gap: "6px" };
           :color="state.page === one.id ? 'var(--btn-hover-color)' : 'var(--btn-icon-color)'"
         />
         <span v-if="spread">{{ one.label }}</span>
+        <span v-else-if="mobile" :class="styles.tabLabel">{{ one.short }}</span>
       </button>
     </nav>
 

@@ -11,7 +11,7 @@ const emit = defineEmits<{ click: [] }>();
   <button
     type="button"
     :class="[styles.tab, selected && styles.tabSelected]"
-    :style="{ width }"
+    :style="{ width: width + 'px' }"
     @click="emit('click')"
   >
     {{ label }}
