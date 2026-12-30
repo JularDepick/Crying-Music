@@ -359,3 +359,15 @@
 .scrollTrack:active .scrollThumb {
   background: var(--forbd-dark-color);
 }
+
+/* 移动端触摸目标: 图标按钮与胶囊按钮保留至少 32 像素命中区 */
+@media (max-width: 768px) {
+  .iconBtn {
+    min-width: 32px;
+    min-height: 32px;
+  }
+
+  .pill {
+    min-height: 32px;
+  }
+}

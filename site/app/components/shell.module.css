@@ -326,3 +326,149 @@
     width: 110px;
   }
 }
+
+/* 窄屏与移动端: 单列骨架, 侧栏转为底部导航, 顶栏改为流式布局 */
+@media (max-width: 879px) {
+  .app {
+    min-width: 0;
+    min-height: 0;
+  }
+}
+
+@media (max-width: 768px) {
+  .app {
+    height: 100vh;
+    height: 100dvh;
+    min-width: 0;
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 54px minmax(0, 1fr) auto auto;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .sidebar {
+    grid-column: 1;
+    grid-row: 4;
+    width: 100%;
+    min-height: 56px;
+    height: auto;
+    padding: 0 0 env(safe-area-inset-bottom, 0px);
+    flex-direction: row;
+    border-radius: 0;
+    border-top: 1px solid var(--sub-grey);
+  }
+
+  .nav {
+    flex: 1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-around;
+    padding: 0 4px;
+    gap: 0;
+    min-width: 0;
+  }
+
+  .navItem {
+    width: auto;
+    height: 48px;
+    flex: 1 1 0;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .userEntry {
+    width: auto;
+    flex: 0 0 54px;
+    height: 48px;
+    margin: 0;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .userAvatar,
+  .userPlaceholder {
+    width: 36px;
+    height: 36px;
+  }
+
+  .userPlaceholder {
+    font-size: 9px;
+  }
+
+  .foot {
+    height: auto;
+    margin: 0;
+    padding: 0 8px 0 0;
+    gap: 6px;
+  }
+
+  .footCollapsed {
+    padding-left: 0;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .brand {
+    display: none;
+  }
+
+  .topNav {
+    grid-column: 1;
+    grid-row: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 54px;
+    padding: 0 10px;
+    border-radius: 0;
+  }
+
+  .hisButtons {
+    position: static;
+    height: 36px;
+    gap: 4px;
+  }
+
+  .searchArea {
+    position: static;
+    flex: 1;
+    min-width: 0;
+    height: 36px;
+  }
+
+  .searchInput {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+    height: 36px;
+    font-size: 14px;
+  }
+
+  .searchBtn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .main {
+    grid-column: 1;
+    grid-row: 2;
+    margin-bottom: 0;
+    border-radius: 0;
+  }
+
+  .panelHost {
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+  }
+
+  .toast {
+    bottom: 158px;
+    max-width: 86vw;
+  }
+}

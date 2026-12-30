@@ -18,11 +18,13 @@ import type { Entry } from "@/lib/types";
 import { useApp } from "@/composables/useApp";
 import { useCover } from "@/composables/useCover";
 import { useLyrics } from "@/composables/useLyrics";
+import { useNarrow } from "@/composables/useNarrow";
 import styles from "./lyrics.module.css";
 import ui from "./ui.module.css";
 
 const emit = defineEmits<{ close: [] }>();
 const { state, store } = useApp();
+const mobile = useNarrow(768);
 
 /* 当前条目: 直接按队列与当前键求值, store.currentEntry 读内部字段不参与依赖收集 */
 const entry = computed<Entry | null>(() => {
@@ -65,8 +67,16 @@ const panelOpen = ref(false);
 const anchor = computed(() => state.value.ui.lyricsAnchor);
 const baseColor = computed(() => (state.value.ui.lyricsColor === "" ? "var(--btn-icon-color)" : state.value.ui.lyricsColor));
 const fontSize = computed(() => state.value.ui.lyricsFontSize);
-/* 封面边长同时决定歌词列高度, 取宽高三成里较小的一个 */
-const coverSide = computed(() => Math.min(size.value.w * 0.32, size.value.h * 0.6));
+/* 封面边长同时决定歌词列高度, 取宽高三成里较小的一个; 移动端隐藏封面, 只保留一个安全上限 */
+const coverSide = computed(() => {
+  if (mobile.value) {
+    return Math.min(size.value.w * 0.38, size.value.h * 0.22, 140);
+  }
+  return Math.min(size.value.w * 0.32, size.value.h * 0.6);
+});
+const mobileLyricsTop = 128;
+const mobileBarReserve = 100;
+const mobileLyricsHeight = computed(() => Math.max(120, size.value.h - mobileLyricsTop - mobileBarReserve));
 
 /* 封面与歌词列都按页面尺寸换算位置, 数值需要显式补 px */
 const coverStyle = computed(() => ({
@@ -76,44 +86,71 @@ const coverStyle = computed(() => ({
   height: coverSide.value + "px"
 }));
 
-const headStyle = computed(() => ({
-  left: size.value.w * 0.576 + "px",
-  width: size.value.w * 0.248 + "px",
-  top: Math.max(0, size.value.h * 0.261 - 14 - fontSize.value * 2.6) + "px"
-}));
+const headStyle = computed(() => {
+  if (mobile.value) {
+    return { left: "16px", width: Math.max(0, size.value.w - 32) + "px", top: "56px" };
+  }
+  return {
+    left: size.value.w * 0.576 + "px",
+    width: size.value.w * 0.248 + "px",
+    top: Math.max(0, size.value.h * 0.261 - 14 - fontSize.value * 2.6) + "px"
+  };
+});
 
-const titleStyle = computed(() => ({ fontSize: fontSize.value + "px", fontFamily: "var(--lyrics-font)" }));
+const headingFontSize = computed(() => (mobile.value ? Math.min(fontSize.value, 24) : fontSize.value));
+const titleStyle = computed(() => ({ fontSize: headingFontSize.value + "px", fontFamily: "var(--lyrics-font)" }));
 const singerStyle = computed(() => ({
-  fontSize: Math.round(fontSize.value * design.lyricsSingerFontScale) + "px",
+  fontSize: Math.round(headingFontSize.value * design.lyricsSingerFontScale) + "px",
   fontFamily: "var(--lyrics-font)"
 }));
 
 /* 歌词列的上下留白把锚定比例换算成可滚动的首尾空间 */
-const lyricsStyle = computed(() => ({
-  left: size.value.w * 0.576 + "px",
-  width: size.value.w * 0.248 + "px",
-  top: size.value.h * 0.261 + "px",
-  height: coverSide.value + "px",
-  paddingTop: coverSide.value * anchor.value + "px",
-  paddingBottom: coverSide.value * (1 - anchor.value) + "px"
-}));
+const lyricsStyle = computed(() => {
+  if (mobile.value) {
+    const height = mobileLyricsHeight.value;
+    return {
+      left: "16px",
+      width: Math.max(0, size.value.w - 32) + "px",
+      top: mobileLyricsTop + "px",
+      height: height + "px",
+      paddingTop: height * anchor.value + "px",
+      paddingBottom: height * (1 - anchor.value) + "px"
+    };
+  }
+  const side = coverSide.value;
+  return {
+    left: size.value.w * 0.576 + "px",
+    width: size.value.w * 0.248 + "px",
+    top: size.value.h * 0.261 + "px",
+    height: side + "px",
+    paddingTop: side * anchor.value + "px",
+    paddingBottom: side * (1 - anchor.value) + "px"
+  };
+});
 
 const noLyricsStyle = computed(() => ({ fontSize: fontSize.value + "px", fontFamily: "var(--lyrics-font)" }));
 /* 加载态复用占位样式, 只用降低不透明度区分, 不引入动画 */
 const loadingStyle = computed<CSSProperties>(() => ({ ...noLyricsStyle.value, opacity: 0.6 }));
 
-const seekStyle = computed(() => ({
-  left: size.value.w * 0.576 - 76 + "px",
-  top: size.value.h * 0.261 + coverSide.value * anchor.value - 16 + "px"
-}));
+const seekStyle = computed(() => {
+  if (mobile.value) {
+    return { right: "12px", top: mobileLyricsTop + mobileLyricsHeight.value * anchor.value - 16 + "px" };
+  }
+  return {
+    left: size.value.w * 0.576 - 76 + "px",
+    top: size.value.h * 0.261 + coverSide.value * anchor.value - 16 + "px"
+  };
+});
 
 const menuStyle = computed(() => ({
   left: (menu.value?.x ?? 0) + "px",
   top: (menu.value?.y ?? 0) + "px"
 }));
 
-/* 设置入口贴在关闭按钮下方: 不在右侧与播放列表面板重叠, 也不压封面 */
-const menuBtnStyle: CSSProperties = { position: "absolute", left: "20px", top: "52px", zIndex: 3 };
+/* 设置入口贴在关闭按钮下方: 不在右侧与播放列表面板重叠, 也不压封面; 移动端移到右上角 */
+const menuBtnStyle = computed<CSSProperties>(() => (mobile.value
+  ? { position: "absolute", right: "12px", top: "10px", zIndex: 3 }
+  : { position: "absolute", left: "20px", top: "52px", zIndex: 3 }));
 
 const barStyle = computed<CSSProperties>(() => ({
   opacity: barVisible.value ? 1 : 0,

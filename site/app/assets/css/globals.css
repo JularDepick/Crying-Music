@@ -109,3 +109,11 @@ button:focus-visible {
     transition-duration: 1ms !important;
   }
 }
+
+/* 移动端整页由应用外壳自己管理滚动, 避免页面级回弹与外层滚动条 */
+@media (max-width: 768px) {
+  html,
+  body {
+    overflow: hidden;
+  }
+}

@@ -584,3 +584,130 @@
     right: 16px;
   }
 }
+
+/* 窄屏与移动端: 播放条收为两行, 隐藏次要动作, 进度条贴底通栏 */
+@media (max-width: 768px) {
+  .bar {
+    grid-column: 1;
+    grid-row: 3;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 38px 30px;
+    column-gap: 8px;
+    width: 100%;
+    height: 90px;
+    padding: 4px 10px 18px;
+    border-radius: 0;
+    border-top: 1px solid var(--sub-grey);
+    --side-reserve: 0px;
+  }
+
+  .left {
+    position: static;
+    grid-column: 1;
+    grid-row: 1;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .coverWrap {
+    width: 38px;
+    height: 38px;
+    margin: 0 8px 0 0;
+  }
+
+  /* 触屏没有悬停态, 封面上的歌词入口保持可见 */
+  .coverOverlay {
+    background: rgba(0, 0, 0, 0.22);
+  }
+
+  .coverOverlay :global(.icon) {
+    opacity: 1;
+  }
+
+  .info {
+    flex: 1;
+    min-width: 0;
+    padding-top: 0;
+    gap: 0;
+  }
+
+  .titleRow {
+    width: 100%;
+    height: 20px;
+  }
+
+  .titleViewport {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .actions {
+    display: none;
+  }
+
+  .center {
+    display: contents;
+  }
+
+  .rowA {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: 100%;
+    height: 30px;
+    margin-top: 0;
+    justify-content: center;
+    gap: 8px;
+  }
+
+  .rowB {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 2px;
+    width: auto;
+    height: 16px;
+    margin-top: 0;
+    gap: 6px;
+    font-size: 11px;
+  }
+
+  .progressSlider {
+    flex: 1;
+    width: auto;
+    max-width: none;
+    min-width: 0;
+  }
+
+  .right {
+    position: static;
+    grid-column: 2;
+    grid-row: 1;
+    transform: none;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+
+  .modePanel,
+  .volumePanel,
+  .morePanel {
+    bottom: 42px;
+  }
+
+  .panel {
+    border-radius: 0;
+  }
+
+  .panelHead {
+    padding: 10px 14px 8px;
+    gap: 8px;
+  }
+
+  .panelTitle {
+    font-size: 16px;
+  }
+
+  .panelRow {
+    height: 56px;
+  }
+}

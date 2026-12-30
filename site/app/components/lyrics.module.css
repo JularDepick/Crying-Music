@@ -259,3 +259,43 @@
   width: 450px;
   z-index: 3;
 }
+
+/* 窄屏与移动端: 隐藏大封面, 歌词列铺满可用宽度, 底部播放条与面板通栏 */
+@media (max-width: 768px) {
+  .cover {
+    display: none;
+  }
+
+  .close {
+    left: 8px;
+    top: 8px;
+    width: 32px;
+    height: 32px;
+  }
+
+  .menu {
+    max-width: calc(100vw - 16px);
+  }
+
+  .barWrap {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 90px;
+  }
+
+  .hotStrip {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 106px;
+  }
+
+  .panelWrap {
+    left: 8px;
+    right: 8px;
+    top: 8px;
+    bottom: 98px;
+    width: auto;
+  }
+}

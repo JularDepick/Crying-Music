@@ -139,3 +139,52 @@
   font-size: 12px;
   color: var(--btn-icon-color);
 }
+
+/* 窄屏与移动端: 收紧内边距, 按键行与依赖行自动换行 */
+@media (max-width: 768px) {
+  .scroller {
+    padding: 8px 16px 32px;
+  }
+
+  .section {
+    max-width: none;
+  }
+
+  .note,
+  .aboutDesc {
+    max-width: none;
+  }
+
+  .keyRow {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .keyLabel {
+    width: 100%;
+    margin-top: 6px;
+  }
+
+  .keyCombo {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
+
+  .cacheRow {
+    flex-wrap: wrap;
+  }
+
+  .depRow {
+    flex-wrap: wrap;
+    gap: 4px 10px;
+  }
+
+  .depName {
+    width: 80px;
+  }
+
+  .authorFoot {
+    margin-top: 12px;
+  }
+}
