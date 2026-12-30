@@ -262,15 +262,16 @@
 
 /* 窄屏与移动端: 隐藏大封面, 歌词列铺满可用宽度, 底部播放条与面板通栏 */
 @media (max-width: 768px) {
-  .cover {
-    display: none;
+  .close {
+    left: 2px;
+    top: 2px;
+    width: 44px;
+    height: 44px;
   }
 
-  .close {
-    left: 8px;
-    top: 8px;
-    width: 32px;
-    height: 32px;
+  /* 歌词设置胶囊在移动端提升到 44px 命中高度 */
+  .page > button:not(.close) {
+    min-height: 44px;
   }
 
   .menu {
@@ -281,21 +282,21 @@
     left: 0;
     right: 0;
     bottom: 0;
-    height: 90px;
+    height: calc(118px + env(safe-area-inset-bottom, 0px));
   }
 
   .hotStrip {
     left: 0;
     right: 0;
     bottom: 0;
-    height: 106px;
+    height: calc(136px + env(safe-area-inset-bottom, 0px));
   }
 
   .panelWrap {
     left: 8px;
     right: 8px;
     top: 8px;
-    bottom: 98px;
+    bottom: calc(126px + env(safe-area-inset-bottom, 0px));
     width: auto;
   }
 }

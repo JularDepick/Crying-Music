@@ -67,28 +67,41 @@ const panelOpen = ref(false);
 const anchor = computed(() => state.value.ui.lyricsAnchor);
 const baseColor = computed(() => (state.value.ui.lyricsColor === "" ? "var(--btn-icon-color)" : state.value.ui.lyricsColor));
 const fontSize = computed(() => state.value.ui.lyricsFontSize);
-/* 封面边长同时决定歌词列高度, 取宽高三成里较小的一个; 移动端隐藏封面, 只保留一个安全上限 */
+/* 封面边长同时决定歌词列高度, 取宽高三成里较小的一个; 移动端显示紧凑封面并重新分配纵向空间 */
 const coverSide = computed(() => {
   if (mobile.value) {
-    return Math.min(size.value.w * 0.38, size.value.h * 0.22, 140);
+    return Math.max(72, Math.min(104, size.value.w * 0.28, size.value.h * 0.16));
   }
   return Math.min(size.value.w * 0.32, size.value.h * 0.6);
 });
-const mobileLyricsTop = 128;
-const mobileBarReserve = 100;
-const mobileLyricsHeight = computed(() => Math.max(120, size.value.h - mobileLyricsTop - mobileBarReserve));
+const mobileCoverTop = 60;
+const mobileHeadHeight = 56;
+const mobileBarReserve = 132;
+const mobileHeadTop = computed(() => mobileCoverTop + coverSide.value + 10);
+const mobileLyricsTop = computed(() => mobileHeadTop.value + mobileHeadHeight + 8);
+const mobileLyricsHeight = computed(() => Math.max(120, size.value.h - mobileLyricsTop.value - mobileBarReserve));
 
 /* 封面与歌词列都按页面尺寸换算位置, 数值需要显式补 px */
-const coverStyle = computed(() => ({
-  left: size.value.w * 0.171 + "px",
-  top: size.value.h * 0.261 + "px",
-  width: coverSide.value + "px",
-  height: coverSide.value + "px"
-}));
+const coverStyle = computed(() => {
+  if (mobile.value) {
+    return {
+      left: Math.max(0, (size.value.w - coverSide.value) / 2) + "px",
+      top: mobileCoverTop + "px",
+      width: coverSide.value + "px",
+      height: coverSide.value + "px"
+    };
+  }
+  return {
+    left: size.value.w * 0.171 + "px",
+    top: size.value.h * 0.261 + "px",
+    width: coverSide.value + "px",
+    height: coverSide.value + "px"
+  };
+});
 
 const headStyle = computed(() => {
   if (mobile.value) {
-    return { left: "16px", width: Math.max(0, size.value.w - 32) + "px", top: "56px" };
+    return { left: "20px", width: Math.max(0, size.value.w - 40) + "px", top: mobileHeadTop.value + "px" };
   }
   return {
     left: size.value.w * 0.576 + "px",
@@ -97,7 +110,7 @@ const headStyle = computed(() => {
   };
 });
 
-const headingFontSize = computed(() => (mobile.value ? Math.min(fontSize.value, 24) : fontSize.value));
+const headingFontSize = computed(() => (mobile.value ? Math.min(fontSize.value, 20) : fontSize.value));
 const titleStyle = computed(() => ({ fontSize: headingFontSize.value + "px", fontFamily: "var(--lyrics-font)" }));
 const singerStyle = computed(() => ({
   fontSize: Math.round(headingFontSize.value * design.lyricsSingerFontScale) + "px",
@@ -109,9 +122,9 @@ const lyricsStyle = computed(() => {
   if (mobile.value) {
     const height = mobileLyricsHeight.value;
     return {
-      left: "16px",
-      width: Math.max(0, size.value.w - 32) + "px",
-      top: mobileLyricsTop + "px",
+      left: "20px",
+      width: Math.max(0, size.value.w - 40) + "px",
+      top: mobileLyricsTop.value + "px",
       height: height + "px",
       paddingTop: height * anchor.value + "px",
       paddingBottom: height * (1 - anchor.value) + "px"
@@ -134,7 +147,7 @@ const loadingStyle = computed<CSSProperties>(() => ({ ...noLyricsStyle.value, op
 
 const seekStyle = computed(() => {
   if (mobile.value) {
-    return { right: "12px", top: mobileLyricsTop + mobileLyricsHeight.value * anchor.value - 16 + "px" };
+    return { right: "16px", top: mobileLyricsTop.value + mobileLyricsHeight.value * anchor.value - 16 + "px" };
   }
   return {
     left: size.value.w * 0.576 - 76 + "px",

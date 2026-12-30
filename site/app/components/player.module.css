@@ -585,61 +585,102 @@
   }
 }
 
-/* 窄屏与移动端: 播放条收为两行, 隐藏次要动作, 进度条贴底通栏 */
+/* 移动端主界面迷你播放器: 封面与信息在左, 播放/下一首与列表入口在右, 顶部细进度线 */
+.mobileInfo {
+  display: none;
+}
+
+.miniProgress {
+  display: none;
+}
+
 @media (max-width: 768px) {
   .bar {
     grid-column: 1;
     grid-row: 3;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: 38px 30px;
+    grid-template-columns: 44px minmax(0, 1fr) auto auto;
+    grid-template-rows: 64px;
     column-gap: 8px;
+    align-items: center;
     width: 100%;
-    height: 90px;
-    padding: 4px 10px 18px;
+    height: 64px;
+    padding: 0 12px;
     border-radius: 0;
     border-top: 1px solid var(--sub-grey);
     --side-reserve: 0px;
   }
 
   .left {
-    position: static;
-    grid-column: 1;
-    grid-row: 1;
-    align-items: center;
-    min-width: 0;
+    display: contents;
   }
 
   .coverWrap {
-    width: 38px;
-    height: 38px;
-    margin: 0 8px 0 0;
+    grid-column: 1;
+    grid-row: 1;
+    width: 44px;
+    height: 44px;
+    margin: 0;
+    border-radius: 6px;
   }
 
-  /* 触屏没有悬停态, 封面上的歌词入口保持可见 */
+  /* 迷你播放器封面只展示封面图, 点击封面或信息区域进入歌词详情页 */
   .coverOverlay {
-    background: rgba(0, 0, 0, 0.22);
+    background: transparent;
   }
 
   .coverOverlay :global(.icon) {
-    opacity: 1;
+    display: none;
   }
 
   .info {
-    flex: 1;
-    min-width: 0;
+    grid-column: 2;
+    grid-row: 1;
+    justify-content: center;
     padding-top: 0;
-    gap: 0;
+    gap: 2px;
+    min-width: 0;
+    min-height: 44px;
+    cursor: pointer;
   }
 
-  .titleRow {
+  /* 迷你条在移动端把曲名与歌手拆成两行并省略溢出, 不再使用桌面单行跑马灯 */
+  .bar:not([data-variant="lyrics"]) .titleRow {
+    display: none;
+  }
+
+  .mobileInfo {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
     width: 100%;
-    height: 20px;
+  }
+
+  .mobileTitle {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 20px;
+    color: var(--text-color);
+  }
+
+  .mobileSinger {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--btn-icon-color);
   }
 
   .titleViewport {
     width: 100%;
     max-width: 100%;
+    font-size: 14px;
+    font-weight: 500;
   }
 
   .actions {
@@ -651,47 +692,142 @@
   }
 
   .rowA {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    width: 100%;
-    height: 30px;
+    grid-column: 3;
+    grid-row: 1;
+    width: auto;
+    height: 44px;
     margin-top: 0;
-    justify-content: center;
-    gap: 8px;
+    justify-content: flex-end;
+    gap: 4px;
   }
 
-  .rowB {
+  /* 触摸命中区不小于 44px, 图标视觉尺寸保持不变 */
+  .bar button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* 迷你播放器只保留播放暂停与下一首, 其余控制留给完整歌词页 */
+  .bar:not([data-variant="lyrics"]) .rowA > :nth-child(1),
+  .bar:not([data-variant="lyrics"]) .rowA > :nth-child(2),
+  .bar:not([data-variant="lyrics"]) .rowA > :nth-child(5) {
+    display: none;
+  }
+
+  .playBtn {
+    width: 44px;
+    height: 44px;
+    border-radius: 22px;
+  }
+
+  .bar:not([data-variant="lyrics"]) .rowB {
+    display: none;
+  }
+
+  .right {
+    position: static;
+    grid-column: 4;
+    grid-row: 1;
+    transform: none;
+    gap: 0;
+  }
+
+  .bar .miniProgress {
+    display: block;
     position: absolute;
-    left: 10px;
-    right: 10px;
-    bottom: 2px;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 2px;
+    background: var(--sub-grey);
+    overflow: hidden;
+  }
+
+  .miniProgressFill {
+    height: 100%;
+    background: var(--chose-cyan-color);
+    transition: width 240ms linear;
+  }
+
+  /* 歌词详情页底部控制区: 隐藏左右信息块, 中部显示完整播控与进度 */
+  .bar[data-variant="lyrics"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    height: calc(118px + env(safe-area-inset-bottom, 0px));
+    padding: 10px 16px calc(8px + env(safe-area-inset-bottom, 0px));
+    column-gap: 0;
+  }
+
+  .bar[data-variant="lyrics"] .left {
+    display: none;
+  }
+
+  .bar[data-variant="lyrics"] .center {
+    display: flex;
+    position: static;
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    max-width: none;
+    transform: none;
+  }
+
+  .bar[data-variant="lyrics"] .rowA {
+    grid-column: auto;
+    grid-row: auto;
     width: auto;
-    height: 16px;
-    margin-top: 0;
-    gap: 6px;
+    height: 44px;
+    margin: 0;
+    justify-content: center;
+    gap: 22px;
+  }
+
+  .bar[data-variant="lyrics"] .rowA > :nth-child(5) {
+    display: none;
+  }
+
+  .bar[data-variant="lyrics"] .playBtn {
+    width: 46px;
+    height: 44px;
+    border-radius: 22px;
+  }
+
+  .bar[data-variant="lyrics"] .rowB {
+    display: flex;
+    position: static;
+    width: 100%;
+    height: 22px;
+    margin-top: 10px;
+    gap: 8px;
     font-size: 11px;
   }
 
-  .progressSlider {
+  .bar[data-variant="lyrics"] .progressSlider {
     flex: 1;
     width: auto;
     max-width: none;
     min-width: 0;
   }
 
-  .right {
-    position: static;
-    grid-column: 2;
-    grid-row: 1;
-    transform: none;
-    justify-content: flex-end;
-    gap: 4px;
+  .bar[data-variant="lyrics"] .right {
+    position: absolute;
+    top: 12px;
+    right: 14px;
+    grid-column: auto;
+    grid-row: auto;
+  }
+
+  .bar[data-variant="lyrics"] .miniProgress {
+    display: none;
   }
 
   .modePanel,
   .volumePanel,
   .morePanel {
-    bottom: 42px;
+    bottom: 48px;
   }
 
   .panel {
@@ -709,5 +845,12 @@
 
   .panelRow {
     height: 56px;
+  }
+}
+
+/* 超窄屏歌词页底部播控收窄间距, 避免与右上角播放列表按钮重叠 */
+@media (max-width: 359px) {
+  .bar[data-variant="lyrics"] .rowA {
+    gap: 6px;
   }
 }

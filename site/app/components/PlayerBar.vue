@@ -5,6 +5,7 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import { useApp } from "@/composables/useApp";
 import { useCover } from "@/composables/useCover";
 import { useSubPanel } from "@/composables/useSub";
+import { useNarrow } from "@/composables/useNarrow";
 import { audioPositionMs } from "@/lib/audio";
 import { int2mmss } from "@/lib/format";
 import type { PlayMode } from "@/lib/types";
@@ -42,6 +43,7 @@ const MODES: { mode: PlayMode; label: string; icon: string }[] = [
 const MODE_ICONS = ["playerbar/randomsort", "playerbar/listsort", "playerbar/cycleone", "playerbar/cyclelist"];
 
 const { state, store } = useApp();
+const mobile = useNarrow(768);
 /* 读一次 state 建立依赖: store.currentEntry() 读的是普通字段, 不进响应式 */
 const entry = computed(() => {
   state.value.currentKey;
@@ -221,6 +223,13 @@ const liveMs = computed(() => {
   return state.value.playing ? audioPositionMs() : state.value.positionMs;
 });
 const shownSec = computed(() => (dragValue.value !== null ? dragValue.value : Math.floor(liveMs.value / 1000)));
+const progressPercent = computed(() => {
+  const total = durationSec.value;
+  if (!(total > 0)) {
+    return 0;
+  }
+  return Math.min(100, Math.max(0, (shownSec.value / total) * 100));
+});
 const modeIcon = computed(() => MODE_ICONS[state.value.playMode] ?? MODE_ICONS[1]);
 const gapA = computed(() => (state.value.ui.sidebarSpread ? 30 : 40));
 
@@ -286,7 +295,7 @@ const onProgressCommit = (value: number) => {
           />
         </button>
       </div>
-      <div :class="styles.info">
+      <div :class="styles.info" @click="mobile && variant === 'main' ? emit('openLyrics') : undefined">
         <div :class="styles.titleRow">
           <div :class="styles.titleViewport" ref="titleWrapRef" :title="overflow > 0 ? title : undefined">
             <span
@@ -294,11 +303,15 @@ const onProgressCommit = (value: number) => {
               ref="titleRef"
               :class="[styles.titleInner, overflow > 0 && styles.titleScrolling]"
               :style="titleStyle"
-              v-text="title"
-            />
-          </div>
+            v-text="title"
+          />
         </div>
-        <div :class="styles.actions">
+      </div>
+      <div v-if="mobile" :class="styles.mobileInfo">
+        <div :class="styles.mobileTitle">{{ song }}</div>
+        <div :class="styles.mobileSinger">{{ singer }}</div>
+      </div>
+      <div :class="styles.actions">
           <IconButton
             :name="liked ? 'function/liked' : 'function/like'"
             :size="20"
@@ -401,6 +414,9 @@ const onProgressCommit = (value: number) => {
         :color="listVisible ? 'var(--btn-hover-color)' : undefined"
         @click="emit('toggleList')"
       />
+    </div>
+    <div :class="styles.miniProgress" aria-hidden="true">
+      <div :class="styles.miniProgressFill" :style="{ width: progressPercent + '%' }" />
     </div>
   </div>
 </template>
